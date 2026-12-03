@@ -2,6 +2,7 @@ SPORTTURNIERE - TESTVERSION FÜR KOLLEGEN
 =========================================
 
 Inhalt: Startseite (index.html), Mexicano (mexicano.html), Round Robin (roundrobin.html),
+Americano (americano.html), Swiss (swiss.html),
 Offline-Speicher (sw.js), Symbol und Installationsdaten (manifest.webmanifest, icon-*.png).
 Alle Dateien müssen zusammen im selben Ordner liegen.
 
@@ -36,3 +37,7 @@ Zum Wechseln des Geräts: "Sicherung kopieren" und auf dem anderen Gerät "Wiede
 1. Geänderte Dateien hochladen.
 2. In sw.js die Zahl bei VERSION erhöhen (z. B. 'turniere-v2'), sonst laden die Geräte weiter die alte Fassung.
 3. Die App auf dem Gerät einmal mit Internet öffnen und danach noch einmal schließen und neu starten.
+
+--- Update von der Vorversion ---
+Lade alle Dateien erneut hoch (Add file > Upload files, vorhandene Dateien werden ersetzt). In sw.js steht bereits die neue
+Version 'turniere-v2'. Danach die App auf dem Gerät einmal mit Internet öffnen, schließen und neu starten.
