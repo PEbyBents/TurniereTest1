@@ -242,6 +242,11 @@ textarea{width:100%;padding:12px 14px;resize:vertical}
 .tm .score{border-color:var(--tc)}
 .tm .tl{color:var(--muted);font:500 14px var(--font-body);letter-spacing:0;text-transform:none}
 .sug{border:2px solid var(--accent)}
+.fbar{position:relative;display:block;height:14px;border-radius:7px;background:var(--surface-2);overflow:hidden}
+.fbar::after{content:"";position:absolute;left:50%;top:0;bottom:0;width:2px;background:var(--line)}
+.fbar i{position:absolute;top:0;bottom:0;border-radius:7px;background:var(--tc);z-index:1}
+.mini .tsel{max-width:46%;min-height:40px;flex:0 1 auto}
+.mini .rn{width:1.6em}
 .alts summary{font-weight:600;color:var(--ink)}
 </style>
 
@@ -252,31 +257,35 @@ textarea{width:100%;padding:12px 14px;resize:vertical}
 <script>
 (function(){
 'use strict';
-var KEY='teamsport-roundrobin-v1';
+var KEY='teamsport-roundrobin-v2';
 var TITLE='Teamsport Turnier';
 var TABS=[['teams','Teams'],['strength','Spielstärke'],['rounds','Runden'],['table','Tabelle']];
 var LIM={fields:[1,8],winPts:[0,9],drawPts:[0,9]};
-var TOLF={strict:0.03,normal:0.06,loose:0.1};
+var TOLS={strict:0.08,normal:0.15,loose:0.25};
 var MAXT=8,MAXP=20;
 
 function defaults(){
-  return {v:1,name:TITLE,teams:[],players:[],rank:[],settings:{fields:2,winPts:3,drawPts:1,legs:1,tol:'normal',autoSug:true},
-    rounds:[],started:false,tab:'teams',selRound:0,rankRound:0,log:[],dismissed:0,showSug:false};
+  return {v:2,name:TITLE,teams:[],players:[],order:{},settings:{fields:2,winPts:3,drawPts:1,legs:1,tol:'normal',maxMove:'2',autoSug:true},
+    rounds:[],started:false,tab:'teams',selRound:0,rankRound:0,log:[],dismissed:0,balRound:0,showSug:false};
 }
 function valid(o){return o&&Array.isArray(o.teams)&&Array.isArray(o.players)&&Array.isArray(o.rounds)&&o.settings;}
-function syncRank(o){
-  var ids={};o.players.forEach(function(p){ids[p.id]=true;});
-  var seen={};
-  var r=(o.rank||[]).filter(function(id){if(!ids[id]||seen[id])return false;seen[id]=true;return true;});
-  o.players.forEach(function(p){if(!seen[p.id])r.push(p.id);});
-  o.rank=r;
+function fixOrder(o){
+  var byId={};o.players.forEach(function(p){byId[p.id]=p;});
+  o.order=o.order||{};
+  o.teams.forEach(function(t){
+    var ids=o.players.filter(function(p){return p.team===t.id;}).map(function(p){return p.id;});
+    var cur=(o.order[t.id]||[]).filter(function(id){return ids.indexOf(id)>=0;});
+    ids.forEach(function(id){if(cur.indexOf(id)<0)cur.push(id);});
+    o.order[t.id]=cur;
+    if(cur.some(function(id){return typeof byId[id].q!=='number';}))cur.forEach(function(id,i){byId[id].q=(i+0.5)/cur.length;});
+  });
 }
 function normalize(o){
   var d=defaults();
   o.settings=Object.assign({},d.settings,o.settings);
-  ['name','started','tab','selRound','rankRound','dismissed','showSug'].forEach(function(k){if(o[k]===undefined)o[k]=d[k];});
+  ['name','started','tab','selRound','rankRound','dismissed','balRound','showSug'].forEach(function(k){if(o[k]===undefined)o[k]=d[k];});
   if(!Array.isArray(o.log))o.log=[];
-  syncRank(o);
+  fixOrder(o);
   return o;
 }
 
@@ -330,87 +339,93 @@ function teamTable(teams,rounds,upTo,pts){
   list.forEach(function(t,i){t.rank=i+1;});
   return list;
 }
-function sizeSpread(sizes){return Math.max.apply(null,sizes)-Math.min.apply(null,sizes);}
-function imbOf(sums,sizes){
-  var lo=Infinity,hi=-Infinity;
-  for(var t=0;t<sums.length;t++){if(!sizes[t])continue;var m=sums[t]/sizes[t];if(m<lo)lo=m;if(m>hi)hi=m;}
-  return hi-lo;
-}
-// Vorschlag, welche Spieler das Team wechseln sollen: so wenige wie möglich, bis die Teams in etwa gleich stark sind.
-// order: Spieler-IDs vom stärksten zum schwächsten, teamOf: ID -> Teamindex, T: Anzahl Teams.
-function suggestBalance(order,teamOf,T,tolFrac){
-  var N=order.length,val=order.map(function(_,i){return N-i;});
-  var init=order.map(function(id){return teamOf[id];});
-  var sums=[],sizes=[],t,i;
-  for(t=0;t<T;t++){sums.push(0);sizes.push(0);}
-  for(i=0;i<N;i++){sums[init[i]]+=val[i];sizes[init[i]]++;}
-  var tol=Math.max(0.5,tolFrac*N);
-  var maxSpread=Math.max(1,sizeSpread(sizes));
-  var beam=N>60?30:60;
-  var start={ti:init.slice(),sums:sums.slice(),sizes:sizes.slice(),changed:0};
-  start.imb=imbOf(start.sums,start.sizes);
-  var seen={};seen[start.ti.join(',')]=true;
-  var bestOk=start.imb<=tol?{p:null,ops:[],su:start.sums,sz:start.sizes,changed:0,imb:start.imb}:null;
-  var bestAny=null,bestScore=start.imb;
-  function consider(c){
-    if(c.imb<=tol&&(!bestOk||c.changed<bestOk.changed||(c.changed===bestOk.changed&&c.imb<bestOk.imb)))bestOk=c;
-    var sc=c.imb+0.15*c.changed;
-    if(sc<bestScore-1e-9){bestScore=sc;bestAny=c;}
-  }
-  function evalOps(s,ops){
-    var su=s.sums.slice(),sz=s.sizes.slice(),ch=s.changed,q;
-    for(var k=0;k<ops.length;k++){
-      var idx=ops[k][0],to=ops[k][1],from=s.ti[idx];
-      if(from===to)return null;
-      if(from===init[idx])ch++;else if(to===init[idx])ch--;
-      su[from]-=val[idx];sz[from]--;su[to]+=val[idx];sz[to]++;
-    }
-    for(q=0;q<T;q++){if(sizes[q]>0&&sz[q]<1)return null;}
-    if(sizeSpread(sz)>maxSpread)return null;
-    return {p:s,ops:ops,su:su,sz:sz,changed:ch,imb:imbOf(su,sz)};
-  }
-  function mat(c){
-    var ti=c.p.ti.slice();
-    c.ops.forEach(function(o){ti[o[0]]=o[1];});
-    return {ti:ti,sums:c.su,sizes:c.sz,changed:c.changed,imb:c.imb};
-  }
-  var frontier=[start];
-  for(var depth=0;depth<4&&frontier.length&&!bestOk;depth++){
-    var pool=[];
-    frontier.forEach(function(s){
-      var a,b,tt,c;
-      for(a=0;a<N;a++){
-        for(tt=0;tt<T;tt++){
-          if(tt===s.ti[a])continue;
-          c=evalOps(s,[[a,tt]]);if(c){pool.push(c);consider(c);}
-        }
-        for(b=a+1;b<N;b++){
-          if(s.ti[a]===s.ti[b])continue;
-          c=evalOps(s,[[a,s.ti[b]],[b,s.ti[a]]]);if(c){pool.push(c);consider(c);}
-        }
-        if(pool.length>6000){pool.sort(function(x,y){return (x.imb-y.imb)||(x.changed-y.changed);});pool.length=300;}
-      }
+// Form eines Teams aus den Ergebnissen der Runden fromRound+1 bis upTo (Siege und Torverhältnis, bei wenigen Spielen abgeschwächt).
+function formSince(teams,rounds,fromRound,upTo){
+  var T={};
+  teams.forEach(function(t){T[t.id]={id:t.id,games:0,w:0,d:0,l:0,gf:0,ga:0,form:0};});
+  for(var r=Math.max(0,fromRound);r<Math.min(upTo,rounds.length);r++){
+    rounds[r].matches.forEach(function(m){
+      if(!isDone(m))return;
+      var A=T[m.a],B=T[m.b];
+      if(!A||!B)return;
+      A.games++;B.games++;A.gf+=m.sa;A.ga+=m.sb;B.gf+=m.sb;B.ga+=m.sa;
+      if(m.sa>m.sb){A.w++;B.l++;}else if(m.sa<m.sb){B.w++;A.l++;}else{A.d++;B.d++;}
     });
-    pool.sort(function(x,y){return (x.imb-y.imb)||(x.changed-y.changed);});
-    var next=[];
-    for(i=0;i<pool.length&&next.length<beam;i++){
-      var st=mat(pool[i]),key=st.ti.join(',');
-      if(seen[key])continue;
-      seen[key]=true;next.push(st);
+  }
+  Object.keys(T).forEach(function(k){
+    var x=T[k],g=x.games;
+    if(!g){x.form=0;return;}
+    var gs=(x.gf+x.ga)?x.gf/(x.gf+x.ga):0.5,ws=(x.w+0.5*x.d)/g;
+    x.form=(0.5*(gs-0.5)+0.5*(ws-0.5))*g/(g+2);
+  });
+  return T;
+}
+// Vorschlag zum Team-Ausgleich. teams: [{ids:[...], qs:[...]}] mit qs = Stärkewert je Spieler (klein = stark),
+// form: Form je Team. Es wechseln höchstens maxMove (2 oder 3) Spieler: ein Tausch oder ein Dreiertausch.
+// Die Teamgrößen bleiben gleich. Vorgeschlagen wird nur, wenn der Unterschied der Formen über tol liegt.
+function suggestSwap(teams,form,maxMove,tol,c){
+  var T=teams.length,n=teams.map(function(t){return t.ids.length;});
+  function spreadOf(a){return Math.max.apply(null,a)-Math.min.apply(null,a);}
+  var spread0=spreadOf(form);
+  var res={changes:[],form0:form.slice(),form1:form.slice(),spread0:spread0,spread1:spread0,tol:tol,needed:spread0>tol,ok:spread0<=tol};
+  if(spread0<=tol||T<2||n.some(function(x){return x<1;}))return res;
+  var best=null;
+  function consider(count,moves,dsum){
+    var s=form.map(function(f,t){return f-c*dsum[t]/n[t];});
+    var spread=spreadOf(s),transfer=0;
+    dsum.forEach(function(d){transfer+=Math.abs(d);});
+    var stars=0;
+    moves.forEach(function(m){stars+=1-teams[m.t].qs[m.i];});
+    var cand={count:count,moves:moves,s:s,spread:spread,transfer:transfer,stars:stars,ok:spread<=tol};
+    if(!best||better(cand,best))best=cand;
+  }
+  function better(x,y){
+    if(x.ok!==y.ok)return x.ok;
+    if(x.ok){
+      if(x.count!==y.count)return x.count<y.count;
+      if(Math.abs(x.transfer-y.transfer)>1e-9)return x.transfer<y.transfer;
+      if(Math.abs(x.stars-y.stars)>1e-9)return x.stars<y.stars;
+      return x.spread<y.spread;
     }
-    frontier=next;
+    var px=x.spread+0.03*(x.count-2),py=y.spread+0.03*(y.count-2);
+    return px<py;
   }
-  var pick=bestOk||bestAny||{p:null,ops:[],su:start.sums,sz:start.sizes,changed:0,imb:start.imb};
-  var finalTi=pick.p?mat(pick).ti:init.slice();
-  var changes=[];
-  for(i=0;i<N;i++){if(finalTi[i]!==init[i])changes.push({id:order[i],rank:i+1,from:init[i],to:finalTi[i]});}
-  var meansBefore=[],meansAfter=[];
-  for(t=0;t<T;t++){
-    meansBefore.push(sizes[t]?(N+1)-sums[t]/sizes[t]:0);
-    meansAfter.push(pick.sz[t]?(N+1)-pick.su[t]/pick.sz[t]:0);
+  var a,b,c3,i,j,k,z=function(){var d=[];for(var t=0;t<T;t++)d.push(0);return d;};
+  for(a=0;a<T;a++){
+    for(b=a+1;b<T;b++){
+      for(i=0;i<n[a];i++){
+        for(j=0;j<n[b];j++){
+          var d=z(),qa=teams[a].qs[i],qb=teams[b].qs[j];
+          d[a]=qb-qa;d[b]=qa-qb;
+          consider(2,[{t:a,i:i,to:b},{t:b,i:j,to:a}],d);
+        }
+      }
+    }
   }
-  return {changes:changes,imbBefore:start.imb,imbAfter:pick.imb,tol:tol,ok:pick.imb<=tol,meansBefore:meansBefore,meansAfter:meansAfter,
-    sizesBefore:sizes,sizesAfter:pick.sz};
+  if(maxMove>=3){
+    for(a=0;a<T;a++){
+      for(b=a+1;b<T;b++){
+        for(c3=a+1;c3<T;c3++){
+          if(c3===b)continue;
+          for(i=0;i<n[a];i++){
+            for(j=0;j<n[b];j++){
+              for(k=0;k<n[c3];k++){
+                var e=z(),qp=teams[a].qs[i],qq=teams[b].qs[j],qs=teams[c3].qs[k];
+                // a gibt an b, b gibt an c3, c3 gibt an a
+                e[a]=qs-qp;e[b]=qp-qq;e[c3]=qq-qs;
+                consider(3,[{t:a,i:i,to:b},{t:b,i:j,to:c3},{t:c3,i:k,to:a}],e);
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+  if(!best)return res;
+  if(!best.ok&&best.spread>spread0*0.8)return res;
+  res.changes=best.moves.map(function(m){return {id:teams[m.t].ids[m.i],rank:m.i+1,from:m.t,to:m.to};});
+  res.form1=best.s;res.spread1=best.spread;res.ok=best.ok;
+  return res;
 }
 // </logic>
 
@@ -419,7 +434,7 @@ function $(s){return document.querySelector(s);}
 function clamp(v,a,b){return Math.max(a,Math.min(b,v));}
 function uid(p){return (p||'x')+Date.now().toString(36)+Math.random().toString(36).slice(2,6);}
 function esc(s){return String(s).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];});}
-function fmt(x){return (Math.round(x*10)/10).toLocaleString('de-DE');}
+function pct(x){var v=Math.round(Math.abs(x)*100);return (x>0&&v>0?'+':x<0&&v>0?'−':'±')+(v>0?v:'0');}
 function load(){
   try{var raw=localStorage.getItem(KEY);if(raw){var o=JSON.parse(raw);if(valid(o))return normalize(o);}}catch(e){}
   return defaults();
@@ -432,8 +447,9 @@ function player(id){for(var i=0;i<S.players.length;i++){if(S.players[i].id===id)
 function tname(id){var t=team(id);return t?t.name:'?';}
 function tcol(id){var t=team(id);return 'style="--tc:var(--c'+((t?t.ci:7)+1)+')"';}
 function dot(id){return '<span class="tdot" '+tcol(id)+'></span>';}
-function teamPlayers(id){return S.players.filter(function(p){return p.team===id;});}
+function teamPlayers(id){return (S.order[id]||[]).map(player).filter(Boolean);}
 function lastCompleteRound(){var n=0;for(var i=0;i<S.rounds.length;i++){if(roundDone(S.rounds[i]))n=i+1;else break;}return n;}
+function resultsUpTo(){var n=0;S.rounds.forEach(function(rd,i){if(rd.matches.some(isDone))n=i+1;});return n;}
 
 function stepper(key,val,min,max,label){
   return '<div class="stepper"><button type="button" class="step" data-act="step" data-k="'+key+'" data-d="-1" aria-label="'+label+' verringern"'+(val<=min?' disabled':'')+'>&minus;</button>'+
@@ -471,22 +487,83 @@ function arm(b,label,fn){
   setTimeout(function(){if(b.isConnected){delete b.dataset.armed;b.textContent=old;}},4000);
 }
 
+/* ---------- Spielerlisten pro Team ---------- */
+function renorm(tid){var ids=S.order[tid]||[];ids.forEach(function(id,i){var p=player(id);if(p)p.q=(i+0.5)/ids.length;});}
+function addTeam(name){
+  if(S.teams.length>=MAXT||S.started)return null;
+  var used={};S.teams.forEach(function(t){used[t.ci]=true;});
+  var ci=0;while(used[ci])ci++;
+  var t={id:uid('t'),name:name||('Team '+(S.teams.length+1)),ci:ci};
+  S.teams.push(t);S.order[t.id]=[];return t;
+}
+function addPlayers(teamId,names){
+  var added=0;
+  names.forEach(function(raw){
+    var nm=raw.trim().replace(/\s+/g,' ').slice(0,30);
+    if(!nm||teamPlayers(teamId).length>=MAXP)return;
+    var base=nm,k=2;
+    while(S.players.some(function(p){return p.name.toLowerCase()===nm.toLowerCase();})){nm=base+' ('+(k++)+')';}
+    var mx=-1;teamPlayers(teamId).forEach(function(p){if(p.q>mx)mx=p.q;});
+    var p={id:uid('p'),name:nm,team:teamId,q:0.5};
+    S.order[teamId]=S.order[teamId]||[];
+    S.players.push(p);S.order[teamId].push(p.id);
+    if(S.started)p.q=mx<0?0.5:mx+0.5/S.order[teamId].length;else renorm(teamId);
+    added++;
+  });
+  save();return added;
+}
+function removePlayer(id){
+  var p=player(id);if(!p)return;
+  S.order[p.team]=(S.order[p.team]||[]).filter(function(x){return x!==id;});
+  S.players=S.players.filter(function(x){return x.id!==id;});
+  if(!S.started)renorm(p.team);
+}
+function movePlayer(pid,newTid){
+  var p=player(pid);
+  if(!p||p.team===newTid||!team(newTid))return;
+  var old=p.team;
+  S.order[old]=(S.order[old]||[]).filter(function(x){return x!==pid;});
+  var lst=S.order[newTid]=S.order[newTid]||[],idx=lst.length;
+  for(var i=0;i<lst.length;i++){var o=player(lst[i]);if(o&&o.q>p.q){idx=i;break;}}
+  lst.splice(idx,0,pid);p.team=newTid;
+  if(!S.started){renorm(old);renorm(newTid);}
+}
+function applyReorder(tid,ids){
+  var cur=S.order[tid]||[];
+  if(ids.length!==cur.length||ids.some(function(id){return cur.indexOf(id)<0;}))return;
+  if(S.started){
+    var qs=ids.map(function(id){return player(id).q;}).sort(function(x,y){return x-y;});
+    ids.forEach(function(id,i){player(id).q=qs[i];});
+    S.order[tid]=ids;
+  }else{S.order[tid]=ids;renorm(tid);}
+}
+
 /* ---------- Ansicht: Teams ---------- */
+function teamSelect(p,cls){
+  return '<select class="tsel" data-pteam="'+p.id+'" aria-label="Team von '+esc(p.name)+'">'+S.teams.map(function(t){return '<option value="'+t.id+'"'+(t.id===p.team?' selected':'')+'>'+esc(t.name)+'</option>';}).join('')+'</select>';
+}
 function teamCard(t){
   var ps=teamPlayers(t.id);
-  var list=ps.length?'<ul class="mini">'+ps.map(function(p){
-    var rk=S.rank.indexOf(p.id)+1;
-    return '<li><span class="pname">'+esc(p.name)+'</span><span class="pg">Platz '+rk+'</span><button type="button" class="x" data-act="rmp" data-id="'+p.id+'" aria-label="'+esc(p.name)+' entfernen">&times;</button></li>';
+  var list=ps.length?'<ul class="mini">'+ps.map(function(p,i){
+    return '<li><span class="rn">'+(i+1)+'</span><span class="pname">'+esc(p.name)+'</span>'+(S.teams.length>1?teamSelect(p):'')+'<button type="button" class="x" data-act="rmp" data-id="'+p.id+'" aria-label="'+esc(p.name)+' entfernen">&times;</button></li>';
   }).join('')+'</ul>':'<p class="hint" style="margin:0">Noch keine Spieler in diesem Team.</p>';
   return '<article class="tcard" '+tcol(t.id)+'><div class="thead"><span class="tdot"></span>'+
     '<input class="tn-in" value="'+esc(t.name)+'" data-teamname="'+t.id+'" maxlength="30" aria-label="Name des Teams">'+
     (S.started?'':'<button type="button" class="x" data-act="rmt" data-id="'+t.id+'" aria-label="Team '+esc(t.name)+' löschen">&times;</button>')+'</div>'+
-    '<div class="hint" style="margin:0">'+ps.length+' Spieler</div>'+list+
+    '<div class="hint" style="margin:0">'+ps.length+' Spieler. Die Reihenfolge legst du unter „Spielstärke“ fest.</div>'+list+
     '<form class="padd addform" data-team="'+t.id+'" autocomplete="off" style="margin:0"><label class="sr" for="np-'+t.id+'">Spieler zu '+esc(t.name)+' hinzufügen</label>'+
     '<input id="np-'+t.id+'" class="text" placeholder="Name des Spielers" maxlength="30"'+(ps.length>=MAXP?' disabled':'')+'>'+
     '<button class="btn primary" type="submit"'+(ps.length>=MAXP?' disabled':'')+'>+</button></form>'+
     '<details class="bulk" style="margin:0"><summary>Mehrere Namen einfügen</summary><textarea id="bulk-'+t.id+'" rows="4" placeholder="Ein Name pro Zeile oder durch Komma getrennt"></textarea>'+
     '<button type="button" class="btn" data-act="bulkp" data-id="'+t.id+'">Namen übernehmen</button></details></article>';
+}
+function backupCard(){
+  return '<section class="card"><details class="bulk" style="margin:0"><summary>Sicherung und neues Turnier</summary>'+
+    '<p class="hint" style="margin:0 0 10px">Der Stand wird automatisch in diesem Browser gespeichert. Um ihn auf ein anderes Gerät zu übertragen, kopiere den Text und füge ihn dort unter „Wiederherstellen“ ein.</p>'+
+    '<textarea id="bk" rows="4" aria-label="Sicherungstext"></textarea>'+
+    '<div class="startbar" style="margin-bottom:6px"><button type="button" class="btn" data-act="copybk">Sicherung kopieren</button><button type="button" class="btn" data-act="restorebk">Wiederherstellen</button></div>'+
+    '<p id="bkmsg" class="hint" role="status"></p>'+
+    '<button type="button" class="link danger" data-act="newt">Neues Turnier beginnen (löscht alles)</button></details></section>';
 }
 function viewTeams(){
   var st=S.settings,nT=S.teams.length;
@@ -509,95 +586,88 @@ function viewTeams(){
       '<div class="row"><div class="rl"><strong>Punkte für ein Unentschieden</strong></div>'+numInput('drawPts',st.drawPts,'Punkte für ein Unentschieden')+'</div>'+
       '<div class="startbar">'+start+'</div></section>'+backupCard()+'</div></div>';
 }
-function backupCard(){
-  return '<section class="card"><details class="bulk" style="margin:0"><summary>Sicherung und neues Turnier</summary>'+
-    '<p class="hint" style="margin:0 0 10px">Der Stand wird automatisch in diesem Browser gespeichert. Um ihn auf ein anderes Gerät zu übertragen, kopiere den Text und füge ihn dort unter „Wiederherstellen“ ein.</p>'+
-    '<textarea id="bk" rows="4" aria-label="Sicherungstext"></textarea>'+
-    '<div class="startbar" style="margin-bottom:6px"><button type="button" class="btn" data-act="copybk">Sicherung kopieren</button><button type="button" class="btn" data-act="restorebk">Wiederherstellen</button></div>'+
-    '<p id="bkmsg" class="hint" role="status"></p>'+
-    '<button type="button" class="link danger" data-act="newt">Neues Turnier beginnen (löscht alles)</button></details></section>';
-}
 
 /* ---------- Ansicht: Spielstärke ---------- */
-function teamIndexMap(){var m={};S.teams.forEach(function(t,i){m[t.id]=i;});return m;}
 function computeSug(){
   if(S.teams.length<2)return {error:'Lege mindestens zwei Teams an.'};
-  if(S.teams.some(function(t){return !teamPlayers(t.id).length;}))return {error:'Jedes Team braucht mindestens einen Spieler, damit sich die Stärke vergleichen lässt.'};
-  var idx=teamIndexMap(),teamOf={};
-  S.players.forEach(function(p){teamOf[p.id]=idx[p.team];});
-  var res=suggestBalance(S.rank.slice(),teamOf,S.teams.length,TOLF[S.settings.tol]||0.06);
+  if(S.teams.some(function(t){return !teamPlayers(t.id).length;}))return {error:'Jedes Team braucht mindestens einen Spieler.'};
+  if(!S.rounds.length)return {error:'Der Vorschlag richtet sich nach den Ergebnissen. Starte das Turnier und trag die Ergebnisse einer Runde ein.'};
+  var f=formSince(S.teams,S.rounds,S.balRound,S.rounds.length);
+  if(!S.teams.some(function(t){return f[t.id].games>0;}))return {error:'Es gibt noch keine Ergebnisse'+(S.balRound?' seit dem letzten Ausgleich':'')+'. Trag zuerst Ergebnisse ein.'};
+  var teams=S.teams.map(function(t){var ps=teamPlayers(t.id);return {id:t.id,ids:ps.map(function(p){return p.id;}),qs:ps.map(function(p){return p.q;})};});
+  var res=suggestSwap(teams,S.teams.map(function(t){return f[t.id].form;}),parseInt(S.settings.maxMove,10),TOLS[S.settings.tol]||0.15,3);
   res.changes=res.changes.map(function(c){return {id:c.id,rank:c.rank,from:S.teams[c.from].id,to:S.teams[c.to].id};});
+  res.stats=f;
   return res;
 }
 function sugCard(sug,after,key){
-  if(sug.error)return '<section class="card sug"><h2>Team-Ausgleich</h2><p class="info" style="margin:0">'+esc(sug.error)+'</p></section>';
+  var close='<button type="button" class="btn" data-act="'+(key==='round'?'sugdismiss':'sugclose')+'">';
+  if(sug.error)return '<section class="card sug"><h2>Team-Ausgleich</h2><p class="info" style="margin:0 0 12px">'+esc(sug.error)+'</p><div class="nbtns" style="margin-top:0">'+close+'Schließen</button></div></section>';
   var title=after?'Vorschlag nach Runde '+after:'Vorschlag zum Team-Ausgleich';
-  var body;
-  if(!sug.changes.length){
-    body='<p class="info" style="margin:0 0 12px">Die Teams sind ausgeglichen. Der Unterschied liegt bei '+fmt(sug.imbBefore)+' Ranglistenplätzen, erlaubt sind '+fmt(sug.tol)+'. Kein Wechsel nötig.</p>';
+  var body,btns;
+  if(!sug.needed){
+    body='<p class="info" style="margin:0 0 12px">Die Teams sind ausreichend ausgeglichen. Der Unterschied in der Form beträgt '+Math.round(sug.spread0*100)+' Punkte, bis '+Math.round(sug.tol*100)+' ist in Ordnung. Kein Wechsel nötig.</p>';
+    btns='<div class="nbtns" style="margin-top:0">'+close+'Schließen</button></div>';
+  }else if(!sug.changes.length){
+    body='<p class="info" style="margin:0 0 12px">Die Teams liegen etwas auseinander ('+Math.round(sug.spread0*100)+' Punkte, erlaubt sind '+Math.round(sug.tol*100)+'). Mit höchstens '+S.settings.maxMove+' wechselnden Spielern lässt sich das nicht sinnvoll verbessern. Warte eine weitere Runde ab oder erlaube mehr Wechsel.</p>';
+    btns='<div class="nbtns" style="margin-top:0">'+close+'Schließen</button></div>';
   }else{
     var items=sug.changes.map(function(c){
       var p=player(c.id);
-      return '<li><strong>'+esc(p?p.name:'?')+'</strong> <small>(Platz '+c.rank+')</small><span class="mv-t">'+dot(c.from)+esc(tname(c.from))+' <span aria-hidden="true">→</span> '+dot(c.to)+esc(tname(c.to))+'</span></li>';
+      return '<li><strong>'+esc(p?p.name:'?')+'</strong> <small>(Platz '+c.rank+' in '+esc(tname(c.from))+')</small><span class="mv-t">'+dot(c.from)+esc(tname(c.from))+' <span aria-hidden="true">→</span> '+dot(c.to)+esc(tname(c.to))+'</span></li>';
     }).join('');
     var rows=S.teams.map(function(t,i){
-      return '<tr><td>'+dot(t.id)+' '+esc(t.name)+'</td><td>'+fmt(sug.meansBefore[i])+'</td><td>'+fmt(sug.meansAfter[i])+'</td></tr>';
+      return '<tr><td>'+dot(t.id)+' '+esc(t.name)+'</td><td>'+pct(sug.form0[i])+'</td><td>'+pct(sug.form1[i])+'</td></tr>';
     }).join('');
-    body='<p style="margin:0 0 8px"><strong>'+sug.changes.length+(sug.changes.length===1?' Spieler wechselt':' Spieler wechseln')+':</strong></p><ul class="chg">'+items+'</ul>'+
-      '<div class="tblwrap" style="margin:10px 0"><table class="tbl sm"><thead><tr><th>Team</th><th>Ø Platz vorher</th><th>nachher</th></tr></thead><tbody>'+rows+'</tbody></table></div>'+
-      '<p class="hint" style="margin:0 0 12px">Unterschied zwischen stärkstem und schwächstem Team: vorher '+fmt(sug.imbBefore)+', nachher '+fmt(sug.imbAfter)+' Ranglistenplätze.'+
-      (sug.ok?'':' Mit wenigen Wechseln lässt sich die gewünschte Genauigkeit nicht ganz erreichen, das hier ist die beste Verbesserung. Unter „Spielstärke“ kannst du auch alle Teams fair neu verteilen.')+'</p>';
+    body='<p style="margin:0 0 8px"><strong>'+sug.changes.length+' Spieler wechseln:</strong></p><ul class="chg">'+items+'</ul>'+
+      '<div class="tblwrap" style="margin:10px 0"><table class="tbl sm"><thead><tr><th>Team</th><th>Form jetzt</th><th>erwartet danach</th></tr></thead><tbody>'+rows+'</tbody></table></div>'+
+      '<p class="hint" style="margin:0 0 12px">Unterschied zwischen bestem und schwächstem Team: jetzt '+Math.round(sug.spread0*100)+', danach etwa '+Math.round(sug.spread1*100)+' Punkte.'+(sug.ok?'':' Das ist die beste Verbesserung mit so wenigen Wechseln, ganz ausgeglichen wird es dadurch nicht.')+' Die Teamgrößen bleiben gleich.</p>';
+    btns='<div class="nbtns" style="margin-top:0"><button type="button" class="btn primary" data-act="sugapply">Vorschlag übernehmen</button>'+close+'Ignorieren</button></div>';
   }
-  var btns='<div class="nbtns" style="margin-top:0">'+(sug.changes.length?'<button type="button" class="btn primary" data-act="sugapply">Vorschlag übernehmen</button>':'')+
-    '<button type="button" class="btn" data-act="'+(key==='round'?'sugdismiss':'sugclose')+'">'+(sug.changes.length?'Ignorieren':'Schließen')+'</button></div>';
   return '<section class="card sug"><h2>'+title+'</h2>'+body+btns+'</section>';
 }
-function rankList(){
-  return '<ol class="rank" id="ranklist">'+S.rank.map(function(id,i){
-    var p=player(id);if(!p)return '';
-    return '<li data-id="'+id+'" '+tcol(p.team)+'><button type="button" class="grip" aria-label="'+esc(p.name)+' verschieben, am Griff ziehen">⠿</button><span class="rn">'+(i+1)+'</span><span class="pname">'+esc(p.name)+'</span>'+
-      '<select class="tsel" data-pteam="'+id+'" aria-label="Team von '+esc(p.name)+'">'+S.teams.map(function(t){return '<option value="'+t.id+'"'+(t.id===p.team?' selected':'')+'>'+esc(t.name)+'</option>';}).join('')+'</select>'+
-      '<span class="ud"><button type="button" data-act="up" data-id="'+id+'" aria-label="'+esc(p.name)+' nach oben"'+(i===0?' disabled':'')+'>▲</button><button type="button" data-act="down" data-id="'+id+'" aria-label="'+esc(p.name)+' nach unten"'+(i===S.rank.length-1?' disabled':'')+'>▼</button></span></li>';
-  }).join('')+'</ol>';
-}
-function balanceCard(){
-  var N=S.rank.length;
-  var rows=S.teams.map(function(t){
-    var ps=teamPlayers(t.id),sum=0;
-    ps.forEach(function(p){sum+=S.rank.indexOf(p.id)+1;});
-    var avg=ps.length?sum/ps.length:0;
-    var width=ps.length&&N?Math.max(4,(N+1-avg)/N*100):0;
-    return {t:t,n:ps.length,avg:avg,width:width};
-  });
-  var valid=rows.filter(function(r){return r.n>0;});
-  var spread=valid.length>1?Math.max.apply(null,valid.map(function(r){return r.avg;}))-Math.min.apply(null,valid.map(function(r){return r.avg;})):0;
-  var tol=Math.max(0.5,(TOLF[S.settings.tol]||0.06)*N);
-  var ok=valid.length>1&&spread<=tol;
-  var lines=rows.map(function(r){
-    return '<div class="brow" '+tcol(r.t.id)+'><span class="bn"><span class="tdot"></span> '+esc(r.t.name)+' <small>'+r.n+' Sp.</small></span>'+
-      '<span class="bbar" aria-hidden="true"><i style="width:'+r.width+'%"></i></span><span class="bv">'+(r.n?'Ø Platz '+fmt(r.avg):'–')+'</span></div>';
+function teamRankCard(t){
+  var ps=teamPlayers(t.id);
+  var f=S.rounds.length?formSince(S.teams,S.rounds,S.balRound,S.rounds.length)[t.id]:null;
+  var li=ps.map(function(p,i){
+    return '<li data-id="'+p.id+'"><button type="button" class="grip" aria-label="'+esc(p.name)+' verschieben, am Griff ziehen">⠿</button><span class="rn">'+(i+1)+'</span><span class="pname">'+esc(p.name)+'</span>'+
+      '<span class="ud"><button type="button" data-act="up" data-id="'+p.id+'" aria-label="'+esc(p.name)+' nach oben"'+(i===0?' disabled':'')+'>▲</button><button type="button" data-act="down" data-id="'+p.id+'" aria-label="'+esc(p.name)+' nach unten"'+(i===ps.length-1?' disabled':'')+'>▼</button></span></li>';
   }).join('');
-  return '<section class="card"><h2>Stärke der Teams</h2><p class="hint" style="margin:-6px 0 8px">Je länger der Balken, desto stärker das Team im Schnitt. Verglichen wird der durchschnittliche Platz in der Liste.</p>'+lines+
-    '<p class="'+(ok?'info':'info warnbox')+'" style="margin:10px 0 0">'+(valid.length<2?'Trag in mindestens zwei Teams Spieler ein, um sie zu vergleichen.':
-      'Unterschied zwischen stärkstem und schwächstem Team: <strong>'+fmt(spread)+'</strong> Ranglistenplätze. '+(ok?'Das ist ausgeglichen.':'Erlaubt sind '+fmt(tol)+'.'))+'</p></section>';
+  return '<article class="tcard" '+tcol(t.id)+'><div class="thead"><span class="tdot"></span><strong style="font:700 22px var(--font-display);letter-spacing:.02em;overflow-wrap:anywhere">'+esc(t.name)+'</strong><span class="hint" style="margin:0 0 0 auto">'+ps.length+' Spieler</span></div>'+
+    (ps.length?'<ol class="rank" data-team="'+t.id+'">'+li+'</ol>':'<p class="hint" style="margin:0">Noch keine Spieler.</p>')+
+    (f&&f.games?'<p class="hint" style="margin:0">Seit dem letzten Ausgleich: '+f.w+' S, '+f.d+' U, '+f.l+' N, Tore '+f.gf+':'+f.ga+'</p>':'')+'</article>';
+}
+function formCard(){
+  var f=formSince(S.teams,S.rounds,S.balRound,S.rounds.length);
+  var forms=S.teams.map(function(t){return f[t.id].form;});
+  var any=S.teams.some(function(t){return f[t.id].games>0;});
+  var spread=forms.length?Math.max.apply(null,forms)-Math.min.apply(null,forms):0;
+  var tol=TOLS[S.settings.tol]||0.15,ok=spread<=tol;
+  var lines=S.teams.map(function(t){
+    var x=f[t.id],w=Math.min(50,Math.abs(x.form)/0.5*50),left=x.form>=0?50:50-w;
+    return '<div class="brow" '+tcol(t.id)+'><span class="bn"><span class="tdot"></span> '+esc(t.name)+' <small>'+x.games+' Spiele</small></span>'+
+      '<span class="fbar" aria-hidden="true"><i style="left:'+left+'%;width:'+Math.max(w,x.games?1.5:0)+'%"></i></span><span class="bv">'+(x.games?pct(x.form):'–')+'</span></div>';
+  }).join('');
+  return '<section class="card"><h2>Form der Teams</h2><p class="hint" style="margin:-6px 0 8px">Die Form fasst Siege und Torverhältnis '+(S.balRound?'seit dem letzten Ausgleich (ab Runde '+(S.balRound+1)+') ':'')+'zusammen. 0 ist der Durchschnitt, bei wenigen Spielen wird sie abgeschwächt.</p>'+lines+
+    '<p class="'+(!any||ok?'info':'info warnbox')+'" style="margin:10px 0 0">'+(!any?'Noch keine Ergebnisse. Sobald Spiele eingetragen sind, siehst du hier, welches Team stärker oder schwächer ist als die anderen.':
+      'Unterschied zwischen bestem und schwächstem Team: <strong>'+Math.round(spread*100)+'</strong> Punkte. '+(ok?'Das ist in Ordnung.':'Erlaubt sind '+Math.round(tol*100)+'.'))+'</p></section>';
 }
 function viewStrength(){
-  if(!S.players.length){
-    return '<section class="card empty-big"><h2>Noch keine Spieler</h2><p>Trag zuerst in den Teams die Spieler ein. Danach ordnest du sie hier von stark nach schwach.</p><button type="button" class="btn primary" data-act="tab" data-v="teams">Zu den Teams</button></section>';
+  if(!S.teams.length||!S.players.length){
+    return '<section class="card empty-big"><h2>Noch keine Spieler</h2><p>Trag zuerst in den Teams die Spieler ein. Danach ordnest du sie hier pro Team von stark nach schwach.</p><button type="button" class="btn primary" data-act="tab" data-v="teams">Zu den Teams</button></section>';
   }
   var sug=S.showSug?sugCard(computeSug(),0,'manual'):'';
   var log=S.log.length?'<section class="card"><h2>Bisherige Wechsel</h2><ul class="chg">'+S.log.slice().reverse().map(function(e){
-    return '<li><strong>'+(e.round?'Nach Runde '+e.round:'Vor dem Start')+':</strong> '+e.items.map(function(x){return esc(x.name)+' ('+esc(x.from)+' → '+esc(x.to)+')';}).join(', ')+'</li>';
+    return '<li><strong>Nach Runde '+e.round+':</strong> '+e.items.map(function(x){return esc(x.name)+' ('+esc(x.from)+' → '+esc(x.to)+')';}).join(', ')+'</li>';
   }).join('')+'</ul></section>':'';
-  return '<div class="cols"><section class="card"><h2>Spieler nach Stärke</h2>'+
-    '<p class="hint" style="margin:-6px 0 12px">Ganz oben steht der stärkste Spieler. Ziehe die Spieler am Griff ⠿ nach oben oder unten, oder nutze die Pfeile. Die Liste gilt für alle Teams zusammen.</p>'+rankList()+'</section>'+
-    '<div class="stack">'+balanceCard()+
-    '<section class="card"><h2>Team-Ausgleich</h2><p class="hint" style="margin:-6px 0 12px">Die App schlägt vor, welche Spieler das Team wechseln sollen. Sie sucht dabei so wenige Wechsel wie möglich und hält die Teamgrößen gleich.</p>'+
-      '<div class="row" style="border-top:0;padding-top:0"><div class="rl"><strong>Genauigkeit</strong><p class="hint">Wie nah die Teams beieinander liegen sollen.</p></div>'+seg('tol',[['strict','Streng'],['normal','Normal'],['loose','Locker']],S.settings.tol)+'</div>'+
+  return '<section class="card"><h2>Spielstärke pro Team</h2><p class="hint" style="margin:-6px 0 12px">Jedes Team hat eine eigene Liste: Platz 1 ist der beste Spieler des Teams, der letzte Platz der schwächste. Ziehe die Spieler am Griff ⠿ oder nutze die Pfeile. Plätze mit gleicher Nummer gelten in verschiedenen Teams als etwa gleich stark.</p>'+
+    '<div class="tgrid">'+S.teams.map(teamRankCard).join('')+'</div></section>'+
+    '<div class="cols"><div class="stack">'+formCard()+log+'</div>'+
+    '<div class="stack"><section class="card"><h2>Team-Ausgleich</h2><p class="hint" style="margin:-6px 0 12px">Wenn ein Team nach den Ergebnissen deutlich stärker oder schwächer ist als die anderen, schlägt die App einen Tausch vor: ein stärkerer Spieler des starken Teams gegen einen schwächeren des schwachen Teams. Sonst bleibt alles, wie es ist.</p>'+
+      '<div class="row" style="border-top:0;padding-top:0"><div class="rl"><strong>Höchstens wechseln</strong><p class="hint">2 ist ein Tausch, 3 erlaubt auch einen Ringtausch zwischen drei Teams.</p></div>'+seg('maxMove',[['2','2 Spieler'],['3','3 Spieler']],S.settings.maxMove)+'</div>'+
+      '<div class="row"><div class="rl"><strong>Wann eingreifen</strong><p class="hint">Wie groß das Gefälle sein darf, bevor die App etwas vorschlägt.</p></div>'+seg('tol',[['strict','Früh'],['normal','Normal'],['loose','Spät']],S.settings.tol)+'</div>'+
       '<div class="row"><div class="rl"><strong>Nach jeder Runde vorschlagen</strong><p class="hint">Der Vorschlag erscheint in der Rundenansicht.</p></div>'+seg('autoSug',[['true','An'],['false','Aus']],S.settings.autoSug)+'</div>'+
-      '<div class="nbtns" style="margin-top:6px"><button type="button" class="btn primary" data-act="sugcalc">Vorschlag jetzt berechnen</button>'+
-      '<button type="button" class="btn" data-act="snake"'+(S.teams.length<2?' disabled':'')+'>Alle fair neu verteilen</button></div>'+
-      '<p class="hint" style="margin-top:10px">„Alle fair neu verteilen“ teilt die Liste im Schlangensystem auf (1. Team A, 2. Team B, … dann zurück). Dabei wechseln viele Spieler, das passt zum Turnierstart.</p></section>'+sug+log+'</div></div>';
+      '<div class="nbtns" style="margin-top:6px"><button type="button" class="btn primary" data-act="sugcalc">Vorschlag jetzt berechnen</button></div></section>'+sug+'</div></div>';
 }
 
 /* ---------- Ansicht: Runden ---------- */
@@ -613,14 +683,14 @@ function matchCard(ri,mi,m){
 }
 function rosterCard(){
   return '<details class="card alts" style="padding:6px 18px"><summary>Aufstellungen der Teams</summary><div class="tgrid" style="margin:8px 0 12px">'+S.teams.map(function(t){
-    var ps=S.rank.map(player).filter(function(p){return p&&p.team===t.id;});
+    var ps=teamPlayers(t.id);
     return '<div class="tcard" '+tcol(t.id)+'><div class="thead"><span class="tdot"></span><strong>'+esc(t.name)+'</strong></div><p style="margin:0;overflow-wrap:anywhere">'+(ps.length?ps.map(function(p){return esc(p.name);}).join(', '):'–')+'</p></div>';
   }).join('')+'</div></details>';
 }
 var viewSel=0;
 function sugForRound(sel){
   var R=S.rounds.length;
-  if(!S.settings.autoSug||sel>=R||S.dismissed>=sel)return '';
+  if(!S.settings.autoSug||sel>=R||S.dismissed>=sel||S.balRound>=sel)return '';
   if(!roundDone(S.rounds[sel-1])||roundHasScores(S.rounds[sel]))return '';
   return sugCard(computeSug(),sel,'round');
 }
@@ -675,66 +745,36 @@ function view(){return S.tab==='teams'?viewTeams():S.tab==='strength'?viewStreng
 function render(){var v=view();$('#app').innerHTML=header()+'<main>'+v+'</main>';notice='';}
 
 /* ---------- Aktionen ---------- */
-function nextCi(){for(var c=0;c<MAXT;c++){if(!S.teams.some(function(t){return t.ci===c;}))return c;}return 0;}
-function addTeam(name){
-  if(S.teams.length>=MAXT||S.started)return null;
-  var t={id:uid('t'),name:name||('Team '+(S.teams.length+1)),ci:nextCi()};
-  S.teams.push(t);return t;
-}
-function addPlayers(teamId,names){
-  var added=0;
-  names.forEach(function(raw){
-    var nm=raw.trim().replace(/\s+/g,' ').slice(0,30);
-    if(!nm||teamPlayers(teamId).length>=MAXP)return;
-    var base=nm,k=2;
-    while(S.players.some(function(p){return p.name.toLowerCase()===nm.toLowerCase();})){nm=base+' ('+(k++)+')';}
-    var p={id:uid('p'),name:nm,team:teamId};
-    S.players.push(p);S.rank.push(p.id);added++;
-  });
-  save();return added;
-}
 function demo(){
   S=defaults();
   ['Löwen','Adler','Wölfe','Bären'].forEach(function(n){addTeam(n);});
   var names=['Anna','Ben','Clara','David','Emma','Felix','Greta','Hannah','Ida','Jonas','Klara','Luca','Mia','Noah','Olivia','Paul','Quinn','Rosa','Sam','Tim','Uma','Vera','Wim','Xenia'];
-  names.forEach(function(n,i){addPlayers(S.teams[Math.floor(i/6)].id,[n]);});
+  names.forEach(function(n,i){addPlayers(S.teams[i%4].id,[n]);});
   save();render();
 }
 function startTournament(){
   if(S.teams.length<2)return;
   S.rounds=scheduleTeams(S.teams.map(function(t){return t.id;}),S.settings.legs,S.settings.fields);
-  S.started=true;S.tab='rounds';S.selRound=1;S.rankRound=0;S.dismissed=0;S.showSug=false;
+  S.started=true;S.tab='rounds';S.selRound=1;S.rankRound=0;S.dismissed=0;S.balRound=0;S.showSug=false;
   save();render();window.scrollTo(0,0);
 }
 function moveRank(id,d){
-  var i=S.rank.indexOf(id),j=i+d;
-  if(i<0||j<0||j>=S.rank.length)return;
-  var t=S.rank[i];S.rank[i]=S.rank[j];S.rank[j]=t;save();render();
+  var p=player(id);if(!p)return;
+  var ids=(S.order[p.team]||[]).slice(),i=ids.indexOf(id),j=i+d;
+  if(i<0||j<0||j>=ids.length)return;
+  var t=ids[i];ids[i]=ids[j];ids[j]=t;
+  applyReorder(p.team,ids);save();render();
   var b=document.querySelector('[data-act="'+(d<0?'up':'down')+'"][data-id="'+id+'"]');if(b&&!b.disabled)b.focus();
 }
 function applySug(){
   var sug=computeSug();
   if(!sug||sug.error||!sug.changes.length)return;
   var items=[];
-  sug.changes.forEach(function(c){
-    var p=player(c.id);if(!p)return;
-    items.push({name:p.name,from:tname(c.from),to:tname(c.to)});
-    p.team=c.to;
-  });
-  S.log.push({round:lastCompleteRound(),items:items});
-  S.showSug=false;S.dismissed=Math.max(S.dismissed,lastCompleteRound());
+  sug.changes.forEach(function(c){var p=player(c.id);if(p)items.push({id:c.id,name:p.name,from:tname(c.from),to:tname(c.to),toId:c.to});});
+  items.forEach(function(x){movePlayer(x.id,x.toId);});
+  S.log.push({round:resultsUpTo(),items:items.map(function(x){return {name:x.name,from:x.from,to:x.to};})});
+  S.balRound=resultsUpTo();S.dismissed=Math.max(S.dismissed,S.balRound);S.showSug=false;
   save();render();
-}
-function snakeAll(){
-  var T=S.teams.length;if(T<2)return;
-  var items=[];
-  S.rank.forEach(function(id,i){
-    var r=Math.floor(i/T),c=i%T,idx=r%2?T-1-c:c;
-    var p=player(id),nt=S.teams[idx];
-    if(p&&p.team!==nt.id){items.push({name:p.name,from:tname(p.team),to:nt.name});p.team=nt.id;}
-  });
-  if(items.length)S.log.push({round:lastCompleteRound(),items:items});
-  S.showSug=false;save();render();
 }
 function msg(t){var m=$('#bkmsg');if(m)m.textContent=t;}
 function copyBackup(){
@@ -764,8 +804,8 @@ function refreshRound(ri,mi){
   var ck=document.querySelector('.pill[data-v="'+(ri+1)+'"] .ck');if(ck)ck.hidden=done!==rd.matches.length;
   var slot=document.getElementById('sugslot');
   if(slot&&viewSel===ri+1){
-    var c=done===rd.matches.length?'1':'0';
-    if(slot.dataset.c!==c){slot.dataset.c=c;slot.innerHTML=sugForRound(ri+1);}
+    var cc=done===rd.matches.length?'1':'0';
+    if(slot.dataset.c!==cc){slot.dataset.c=cc;slot.innerHTML=sugForRound(ri+1);}
   }
 }
 function onScore(t){
@@ -806,7 +846,8 @@ function endDrag(e){
   clearInterval(d.timer);
   d.li.style.transform='';d.li.classList.remove('dragging');
   var ids=[].slice.call(d.ul.children).map(function(x){return x.dataset.id;});
-  if(ids.length===S.rank.length&&ids.join()!==S.rank.join()){S.rank=ids;save();}
+  var tid=d.ul.dataset.team;
+  if(tid&&ids.join()!==(S.order[tid]||[]).join()){applyReorder(tid,ids);save();}
   render();
 }
 var app=$('#app');
@@ -836,7 +877,7 @@ app.addEventListener('change',function(e){
   var t=e.target;
   if(t.id==='tname'){S.name=t.value.trim()||TITLE;save();return;}
   if(t.dataset.teamname){var tm=team(t.dataset.teamname);if(tm){tm.name=t.value.trim().slice(0,30)||tm.name;save();render();}return;}
-  if(t.dataset.pteam){var p=player(t.dataset.pteam);if(p){p.team=t.value;save();render();}return;}
+  if(t.dataset.pteam){movePlayer(t.dataset.pteam,t.value);save();render();return;}
   var key=t.dataset&&t.dataset.set;
   if(key){
     var lim=LIM[key];
@@ -869,9 +910,9 @@ app.addEventListener('click',function(e){
       arm(b,'Sicher? Nochmal tippen',function(){
         S.players=S.players.filter(function(p){return p.team!==id;});
         S.teams=S.teams.filter(function(t){return t.id!==id;});
-        syncRank(S);save();render();
+        delete S.order[id];save();render();
       });break;
-    case 'rmp':S.players=S.players.filter(function(p){return p.id!==id;});syncRank(S);save();render();break;
+    case 'rmp':removePlayer(id);save();render();break;
     case 'bulkp':
       var ta=document.getElementById('bulk-'+id);
       if(ta&&addPlayers(id,ta.value.split(/[\n,;]+/)))render();
@@ -893,7 +934,6 @@ app.addEventListener('click',function(e){
     case 'sugcalc':S.showSug=true;save();render();break;
     case 'sugclose':S.showSug=false;save();render();break;
     case 'sugapply':applySug();break;
-    case 'snake':arm(b,'Sicher? Nochmal tippen',snakeAll);break;
     case 'sugdismiss':S.dismissed=Math.max(S.dismissed,viewSel);save();render();break;
     case 'copybk':copyBackup();break;
     case 'restorebk':restoreBackup();break;
