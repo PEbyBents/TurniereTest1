@@ -248,7 +248,7 @@ function seg(key,opts,cur,disabled){
 }
 function header(){
   var tabs=[['setup','Spieler'],['rounds','Runden'],['ranking','Rangliste']];
-  return '<header class="top"><div class="top-in"><a class="home" href="index.html" aria-label="Zur Startseite">&#8962;</a><input id="tname" class="tname" value="'+esc(S.name)+'" aria-label="Name des Turniers" maxlength="60">'+
+  return '<header class="top"><div class="top-in"><a class="home" href="racketsports.html" aria-label="Zur Startseite">&#8962;</a><input id="tname" class="tname" value="'+esc(S.name)+'" aria-label="Name des Turniers" maxlength="60">'+
     '<nav class="tabs" aria-label="Bereiche">'+tabs.map(function(t){
       return '<button type="button" class="tab" data-act="tab" data-v="'+t[0]+'" aria-current="'+(S.tab===t[0]?'page':'false')+'">'+t[1]+
         (t[0]==='rounds'&&S.rounds.length?'<span class="count">'+S.rounds.length+'</span>':'')+'</button>';

@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#1F5BD1">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="Teamsports">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-192.png">
+<link rel="icon" href="icon-192.png">
+<title>Teamsports</title>
+<style>
+:root{--bg:#EDF1F6;--surface:#fff;--ink:#0F1B2D;--muted:#5B6B80;--line:#D5DDE8;--accent:#1F5BD1;--on-accent:#fff}
+@media (prefers-color-scheme:dark){:root{--bg:#0A101C;--surface:#121B2B;--ink:#E8EEF8;--muted:#97A6BC;--line:#25324A;--accent:#6C9BFF;--on-accent:#0A101C;color-scheme:dark}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;font-size:17px;line-height:1.45;padding:max(24px,env(safe-area-inset-top,0px)) max(16px,env(safe-area-inset-right,0px)) 40px max(16px,env(safe-area-inset-left,0px))}
+main{max-width:720px;margin:0 auto;display:flex;flex-direction:column;gap:20px}
+h1{margin:0;font:700 34px/1.1 "Arial Narrow",system-ui,sans-serif;text-transform:uppercase;letter-spacing:.02em}
+p{margin:0;color:var(--muted)}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:14px}
+a.card{display:flex;flex-direction:column;gap:6px;padding:20px;border:1px solid var(--line);border-radius:14px;background:var(--surface);color:var(--ink);text-decoration:none}
+a.card:focus-visible,a.card:hover{border-color:var(--accent);outline:none}
+a.card strong{font:700 26px/1.1 "Arial Narrow",system-ui,sans-serif;text-transform:uppercase;letter-spacing:.02em}
+a.card span{color:var(--muted);font-size:16px}
+a.card em{margin-top:6px;color:var(--accent);font-style:normal;font-weight:600}
+small{color:var(--muted)}
+.back{align-self:flex-start;display:inline-flex;align-items:center;min-height:44px;color:var(--muted);text-decoration:none;font-weight:600}
+.back:hover{color:var(--ink)}
+</style>
+</head>
+<body>
+<main>
+<a class="back" href="index.html">&#8592; Zur Auswahl</a>
+<h1>Teamsports</h1>
+<p>Mannschaften gegeneinander, zum Beispiel Fußball, Handball, Basketball, Volleyball oder Hockey. Der Spielstand wird auf diesem Gerät gespeichert.</p>
+<div class="grid">
+<a class="card" href="teamsport-roundrobin.html"><strong>Round Robin</strong><span>Jeder gegen jeden mit bis zu 8 Teams und 8 Feldern. Mit Spielstärke-Liste und Vorschlägen, welche Spieler das Team wechseln sollen, damit die Mannschaften ausgeglichen bleiben.</span><em>Öffnen</em></a>
+</div>
+<small>Weitere Teamsport-Formate folgen.</small>
+</main>
+<script>if("serviceWorker"in navigator){window.addEventListener("load",function(){navigator.serviceWorker.register("sw.js").catch(function(){});});}</script>
+</body>
+</html>

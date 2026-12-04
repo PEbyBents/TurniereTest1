@@ -365,7 +365,7 @@ function numInput(key,val,label){
   return '<input class="num" inputmode="numeric" pattern="[0-9]*" data-set="'+key+'" value="'+val+'" aria-label="'+label+'">';
 }
 function header(){
-  return '<header class="top"><div class="top-in"><a class="home" href="index.html" aria-label="Zur Startseite">&#8962;</a>'+
+  return '<header class="top"><div class="top-in"><a class="home" href="racketsports.html" aria-label="Zur Startseite">&#8962;</a>'+
     '<input id="tname" class="tname" value="'+esc(S.name)+'" aria-label="Name des Turniers" maxlength="60">'+
     '<nav class="tabs" aria-label="Bereiche">'+TABS.map(function(t){
       return '<button type="button" class="tab" data-act="tab" data-v="'+t[0]+'" aria-current="'+(S.tab===t[0]?'page':'false')+'">'+t[1]+
