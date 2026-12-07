@@ -239,7 +239,7 @@ function stepper(){
   var c=S.settings.courts;
   return '<div class="stepper"><button type="button" class="step" data-act="courts" data-d="-1" aria-label="Einen Platz weniger"'+(c<=1?' disabled':'')+'>&minus;</button>'+
     '<output class="stepval" aria-label="Anzahl Plätze">'+c+'</output>'+
-    '<button type="button" class="step" data-act="courts" data-d="1" aria-label="Einen Platz mehr"'+(c>=6?' disabled':'')+'>+</button></div>';
+    '<button type="button" class="step" data-act="courts" data-d="1" aria-label="Einen Platz mehr"'+(c>=12?' disabled':'')+'>+</button></div>';
 }
 function seg(key,opts,cur,disabled){
   return '<div class="seg" role="group">'+opts.map(function(o){
@@ -496,7 +496,7 @@ app.addEventListener('click',function(e){
       var ta=$('#bulk');
       if(addNames(ta.value.split(/[\n,;]+/)))render();
       break;
-    case 'courts':S.settings.courts=clamp(S.settings.courts+(+b.dataset.d),1,6);save();render();break;
+    case 'courts':S.settings.courts=clamp(S.settings.courts+(+b.dataset.d),1,12);save();render();break;
     case 'seg':S.settings[b.dataset.k]=v;save();render();break;
     case 'start':startTournament();break;
     case 'next':nextRound();break;

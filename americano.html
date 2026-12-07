@@ -221,7 +221,7 @@ var TITLE='Americano Turnier';
 var TABS=[['setup','Spieler'],['rounds','Runden'],['ranking','Rangliste']];
 var RANKTAB='ranking';
 var MINP=4;
-var LIM={courts:[1,9],total:[0,200]};
+var LIM={courts:[1,12],total:[0,200]};
 var NOTE='Neue und zurückgeholte Spieler sind ab der nächsten Auslosung dabei. Pausierte Spieler werden nicht eingeplant. Wer entfernt wird, behält die gespielten Ergebnisse in der Rangliste. Ist die aktuelle Runde schon ausgelost, hilft „Runde neu auslosen“.';
 
 function defaults(){
@@ -613,7 +613,7 @@ function viewSetup(){
     '<button type="button" class="btn primary big" data-act="start"'+(act<4?' disabled':'')+'>Turnier starten</button>';
   return '<div class="cols">'+playersCard()+
     '<div class="stack"><section class="card"><h2>Einstellungen</h2>'+noticeHtml()+
-      '<div class="row"><div class="rl"><strong>Plätze</strong><p class="hint">'+hint+'</p></div>'+stepper('courts',st.courts,1,9,'Anzahl Plätze')+'</div>'+
+      '<div class="row"><div class="rl"><strong>Plätze</strong><p class="hint">'+hint+'</p></div>'+stepper('courts',st.courts,1,12,'Anzahl Plätze')+'</div>'+
       '<div class="row"><div class="rl"><strong>Gesamtpunkte pro Spiel</strong><p class="hint">Trägst du 15 ein, steht beim Gegner automatisch '+Math.max(0,st.total-15)+'. Bei 0 trägst du beide Werte selbst ein.</p></div>'+numInput('total',st.total,'Gesamtpunkte pro Spiel')+'</div>'+
       '<div class="row"><div class="rl"><strong>Pausierende erhalten</strong><p class="hint">Gilt, wenn mehr Spieler da sind als Plätze.</p></div>'+seg('pause',[['avg','Ø der Runde'],['zero','0 Punkte']],st.pause)+'</div>'+
       '<div class="startbar">'+start+'</div></section>'+backupCard()+'</div></div>';
@@ -635,7 +635,7 @@ function viewRounds(){
   var actions;
   if(sel===R){
     var complete=roundDone(rd);
-    actions='<section class="card"><div class="row"><div class="rl"><strong>Plätze für die nächste Runde</strong><p class="hint">Kann vor jeder Auslosung angepasst werden.</p></div>'+stepper('courts',S.settings.courts,1,9,'Anzahl Plätze')+'</div>'+
+    actions='<section class="card"><div class="row"><div class="rl"><strong>Plätze für die nächste Runde</strong><p class="hint">Kann vor jeder Auslosung angepasst werden.</p></div>'+stepper('courts',S.settings.courts,1,12,'Anzahl Plätze')+'</div>'+
       '<div class="nbtns"><button type="button" id="nextbtn" class="btn primary big" data-act="next"'+(complete?'':' disabled')+'>Runde '+(R+1)+' auslosen</button>'+
       '<button type="button" id="redrawbtn" class="btn" data-act="redraw"'+(roundHasScores(rd)?' disabled':'')+'>Runde neu auslosen</button>'+
       '<button type="button" class="btn" data-act="toRank" data-v="'+sel+'">Rangliste nach Runde '+sel+'</button></div>'+

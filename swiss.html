@@ -221,7 +221,7 @@ var TITLE='Swiss Turnier';
 var TABS=[['setup','Spieler'],['rounds','Runden'],['table','Tabelle']];
 var RANKTAB='table';
 var MINP=2;
-var LIM={courts:[1,9],rounds:[1,15],total:[0,200]};
+var LIM={courts:[1,12],rounds:[1,15],total:[0,200]};
 var NOTE='Neue und zurückgeholte Spieler steigen ab der nächsten Auslosung mit 0 Punkten ein. Pausierte Spieler werden nicht gepaart. Wer entfernt wird, behält die gespielten Ergebnisse in der Tabelle. Ist die aktuelle Runde schon ausgelost, hilft „Runde neu auslosen“.';
 
 function defaults(){
@@ -623,7 +623,7 @@ function viewSetup(){
     '<button type="button" class="btn primary big" data-act="start"'+(act<2?' disabled':'')+'>Turnier starten</button>';
   return '<div class="cols">'+playersCard()+
     '<div class="stack"><section class="card"><h2>Einstellungen</h2>'+noticeHtml()+
-      '<div class="row"><div class="rl"><strong>Plätze</strong><p class="hint">'+hint+'</p></div>'+stepper('courts',st.courts,1,9,'Anzahl Plätze')+'</div>'+
+      '<div class="row"><div class="rl"><strong>Plätze</strong><p class="hint">'+hint+'</p></div>'+stepper('courts',st.courts,1,12,'Anzahl Plätze')+'</div>'+
       '<div class="row"><div class="rl"><strong>Anzahl Runden</strong><p class="hint">Empfohlen sind '+suggestRounds(Math.max(act,2))+' Runden, damit sich ein klarer Sieger ergibt. Jederzeit änderbar.</p></div>'+stepper('rounds',st.rounds,1,15,'Anzahl Runden')+'</div>'+
       '<div class="row"><div class="rl"><strong>Gesamtpunkte pro Spiel</strong><p class="hint">Bei 0 trägst du beide Werte selbst ein. Sonst ergänzt sich das Ergebnis des Gegners automatisch.</p></div>'+numInput('total',st.total,'Gesamtpunkte pro Spiel')+'</div>'+
       pre+'<div class="startbar">'+start+'</div></section>'+backupCard()+'</div></div>';
@@ -660,7 +660,7 @@ function viewRounds(){
         '<button type="button" class="btn" data-act="toRank" data-v="'+sel+'">Tabelle nach Runde '+sel+'</button></div>'+
         '<p id="nexthint" class="hint">'+(complete?'Alle Ergebnisse sind eingetragen.':'Sobald alle Ergebnisse eingetragen sind, kann die nächste Runde ausgelost werden.')+' „Neu auslosen“ geht, solange noch kein Ergebnis eingetragen ist, z. B. wenn jemand fehlt.</p>';
     }
-    actions='<section class="card"><div class="row"><div class="rl"><strong>Plätze</strong><p class="hint">Gilt ab der nächsten Auslosung.</p></div>'+stepper('courts',S.settings.courts,1,9,'Anzahl Plätze')+'</div>'+
+    actions='<section class="card"><div class="row"><div class="rl"><strong>Plätze</strong><p class="hint">Gilt ab der nächsten Auslosung.</p></div>'+stepper('courts',S.settings.courts,1,12,'Anzahl Plätze')+'</div>'+
       '<div class="row"><div class="rl"><strong>Runden insgesamt</strong></div>'+stepper('rounds',S.settings.rounds,1,15,'Runden insgesamt')+'</div>'+main+
       '<button type="button" class="link danger" data-act="delround">Runde '+R+' löschen</button></section>';
   }else{

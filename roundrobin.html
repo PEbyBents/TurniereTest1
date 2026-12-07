@@ -435,7 +435,7 @@ function stepper(){
   var c=S.settings.courts;
   return '<div class="stepper"><button type="button" class="step" data-act="courts" data-d="-1" aria-label="Einen Platz weniger"'+(c<=1?' disabled':'')+'>&minus;</button>'+
     '<output class="stepval" aria-label="Anzahl Plätze">'+c+'</output>'+
-    '<button type="button" class="step" data-act="courts" data-d="1" aria-label="Einen Platz mehr"'+(c>=9?' disabled':'')+'>+</button></div>';
+    '<button type="button" class="step" data-act="courts" data-d="1" aria-label="Einen Platz mehr"'+(c>=12?' disabled':'')+'>+</button></div>';
 }
 function seg(key,opts,cur,disabled){
   return '<div class="seg" role="group">'+opts.map(function(o){
@@ -518,7 +518,7 @@ function viewSetup(){
     '<div class="stack">'+
     '<section class="card"><h2>Einstellungen</h2>'+
       '<p class="info">'+est+'</p>'+
-      '<div class="row"><div class="rl"><strong>Plätze</strong><p class="hint">Bis zu 9 gleichzeitig, jederzeit änderbar.</p></div>'+stepper()+'</div>'+
+      '<div class="row"><div class="rl"><strong>Plätze</strong><p class="hint">Bis zu 12 gleichzeitig, jederzeit änderbar.</p></div>'+stepper()+'</div>'+
       '<div class="row"><div class="rl"><strong>Wertung</strong><p class="hint">Kann jederzeit gewechselt werden.</p></div>'+
         seg('mode',[['target','Bis Punkte'],['time','Auf Zeit'],['total','Gesamt']],st.mode,false)+'</div>'+
       modeRow+estRow+
@@ -880,7 +880,7 @@ app.addEventListener('click',function(e){
     case 'bulk':
       if(addNames($('#bulk').value.split(/[\n,;]+/)))render();
       break;
-    case 'courts':S.settings.courts=clamp(S.settings.courts+(+b.dataset.d),1,9);save();render();break;
+    case 'courts':S.settings.courts=clamp(S.settings.courts+(+b.dataset.d),1,12);save();render();break;
     case 'seg':
       if(b.dataset.k==='pSort')S.pSort=v;
       else if(b.dataset.k==='target')S.settings.target=parseInt(v,10);

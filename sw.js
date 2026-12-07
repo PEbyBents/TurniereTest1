@@ -1,5 +1,5 @@
 // Erhöhe die Versionsnummer bei jeder Änderung an den Dateien, damit Geräte die neue Fassung laden.
-var VERSION = 'turniere-v4';
+var VERSION = 'turniere-v5';
 var FILES = ['./', 'index.html', 'racketsports.html', 'teamsports.html', 'teamsport-roundrobin.html', 'mexicano.html', 'roundrobin.html', 'americano.html', 'swiss.html', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png', 'icon-512-maskable.png'];
 
 self.addEventListener('install', function (e) {
