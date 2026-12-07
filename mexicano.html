@@ -155,6 +155,30 @@ textarea{width:100%;padding:12px 14px;resize:vertical}
 @media (prefers-reduced-motion:no-preference){.court{transition:border-color .2s}}
 .home{flex:none;display:grid;place-items:center;min-width:44px;min-height:44px;border:1px solid var(--line);border-radius:10px;background:var(--surface);color:var(--ink);text-decoration:none;font-size:22px}
 .tname{margin-left:0}
+.tl-btn{font-size:20px;cursor:pointer;font-family:inherit}
+.tl-ov{position:fixed;inset:0;z-index:100;background:rgba(10,16,28,.55);display:flex;align-items:flex-start;justify-content:center;overflow-y:auto;padding:max(16px,env(safe-area-inset-top,0px)) max(16px,env(safe-area-inset-right,0px)) max(16px,env(safe-area-inset-bottom,0px)) max(16px,env(safe-area-inset-left,0px))}
+.tl-ov[hidden]{display:none}
+.tl-box{width:100%;max-width:560px;margin:4vh 0;background:var(--surface);color:var(--ink);border:1px solid var(--line);border-radius:14px;padding:18px;box-shadow:0 12px 40px rgba(0,0,0,.3)}
+.tl-box.tl-wide{max-width:900px}
+.tl-head{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.tl-head h2{margin:0;font:700 26px/1.1 var(--font-display);letter-spacing:.02em;text-transform:uppercase}
+.tl-x{min-width:44px;min-height:44px;border:1px solid var(--line);border-radius:10px;background:var(--surface-2);color:var(--ink);font-size:26px;line-height:1;cursor:pointer}
+.tl-hint{color:var(--muted);font-size:15px;margin:10px 0 14px}
+.tl-list{display:grid;gap:10px}
+.tl-item{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;border:1px solid var(--line);border-radius:12px;padding:12px 14px;background:var(--surface-2)}
+.tl-item.act{border-color:var(--accent)}
+.tl-t{min-width:0;flex:1 1 200px;display:flex;flex-direction:column;gap:2px}
+.tl-t strong{font-size:18px;overflow-wrap:anywhere}
+.tl-sub{color:var(--muted);font-size:14px}
+.tl-tag{align-self:flex-start;font-size:12px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:var(--accent)}
+.tl-act{display:flex;gap:8px}
+.tl-b{min-height:44px;padding:0 16px;border:1px solid var(--line);border-radius:10px;background:var(--surface);color:var(--ink);font:600 16px var(--font-body);cursor:pointer}
+.tl-pri{background:var(--accent);color:var(--on-accent);border-color:var(--accent)}
+.tl-del{color:var(--bad)}
+.tl-foot{display:flex;flex-wrap:wrap;gap:10px;margin-top:16px}
+.tl-prev{overflow:auto;border:1px solid var(--line);border-radius:10px;background:#fff;margin-top:12px;max-height:60vh}
+.tl-prev img{display:block;width:100%;height:auto;min-width:420px}
+.tl-exp{margin:0 0 12px}
 </style>
 
 </head>
@@ -226,11 +250,250 @@ function normalize(o){
   ['name','started','tab','selRound','rankRound'].forEach(function(k){if(o[k]===undefined)o[k]=d[k];});
   return o;
 }
+/* ===== Turnierverwaltung + Export (gemeinsames Modul) ===== */
+var TL=(function(){
+  var IK=KEY+'-index',TK=KEY+'-t-',idx=null,locked=false;
+  function rd(k){try{return localStorage.getItem(k);}catch(e){return null;}}
+  function wr(k,v){try{localStorage.setItem(k,v);return true;}catch(e){return false;}}
+  function rm(k){try{localStorage.removeItem(k);}catch(e){}}
+  function nid(){return 't'+Date.now().toString(36)+Math.random().toString(36).slice(2,5);}
+  function esc(s){return String(s).replace(/[&<>"]/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c];});}
+  function saveIdx(){wr(IK,JSON.stringify(idx));}
+  function find(id){for(var i=0;i<idx.items.length;i++)if(idx.items[i].id===id)return idx.items[i];return null;}
+  try{var o=JSON.parse(rd(IK));if(o&&Array.isArray(o.items)&&o.items.length&&find0(o,o.active))idx=o;}catch(e){}
+  function find0(o,id){return o.items.some(function(t){return t.id===id;});}
+  if(!idx){
+    idx={active:null,items:[]};
+    var id=nid(),legacy=rd(KEY);
+    if(legacy){
+      var nm='';try{nm=JSON.parse(legacy).name||'';}catch(e){}
+      wr(TK+id,legacy);
+      idx.items.push({id:id,name:nm,info:legInfo(legacy),updated:Date.now(),has:true});
+    }else idx.items.push({id:id,name:'',info:'',updated:Date.now(),has:false});
+    idx.active=id;saveIdx();
+  }
+  (function adopt(){
+    var lg=rd(KEY);if(!lg||idx.items.some(function(t){return t.has;}))return;
+    var it=find(idx.active)||idx.items[0],nm='';try{nm=JSON.parse(lg).name||'';}catch(e){}
+    wr(TK+it.id,lg);it.has=true;it.name=nm;it.info=legInfo(lg);it.updated=Date.now();saveIdx();
+  })();
+  function legInfo(r){try{return info(JSON.parse(r));}catch(e){return '';}}
+  function info(S){
+    var t=[];
+    try{
+      if(S.teams&&S.teams.length)t.push(S.teams.length+' Teams');
+      var n=(S.players||[]).filter(function(p){return p.state!=='removed';}).length;
+      if(n)t.push(n+' Spieler');
+      if(S.matches&&S.matches.length){var d=S.matches.filter(function(m){return m.status==='done';}).length;t.push(d+' von '+S.matches.length+' Spielen');}
+      else if(S.rounds&&S.rounds.length)t.push('Runde '+S.rounds.length);
+      else t.push(S.started?'gestartet':'in Vorbereitung');
+    }catch(e){}
+    return t.join(' · ');
+  }
+  function pad(n){return (n<10?'0':'')+n;}
+  function when(ts){var d=new Date(ts);return pad(d.getDate())+'.'+pad(d.getMonth()+1)+'. '+pad(d.getHours())+':'+pad(d.getMinutes());}
+
+  var api={
+    read:function(){return rd(TK+idx.active);},
+    save:function(S){
+      if(locked)return;
+      var s=JSON.stringify(S);
+      if(!wr(TK+idx.active,s))return;
+      var it=find(idx.active);
+      if(it){it.name=S.name||'';it.info=info(S);it.updated=Date.now();it.has=true;saveIdx();}
+    },
+    open:function(){render();ov.hidden=false;document.documentElement.style.overflow='hidden';},
+    close:function(){ov.hidden=true;document.documentElement.style.overflow='';}
+  };
+  function go(id){locked=true;idx.active=id;saveIdx();location.reload();}
+  function dropEmptyOthers(keep){
+    idx.items=idx.items.filter(function(t){return t.has||t.id===keep;});
+  }
+  function newT(){
+    var cur=find(idx.active);
+    if(cur&&!cur.has){api.close();return;}
+    var id=nid();idx.items.push({id:id,name:'',info:'',updated:Date.now(),has:false});
+    go(id);
+  }
+  function openT(id){
+    var cur=find(idx.active);
+    if(cur&&!cur.has&&cur.id!==id)idx.items=idx.items.filter(function(t){return t.id!==cur.id;});
+    go(id);
+  }
+  function delT(id){
+    rm(TK+id);
+    idx.items=idx.items.filter(function(t){return t.id!==id;});
+    if(id===idx.active){
+      if(!idx.items.length)idx.items.push({id:nid(),name:'',info:'',updated:Date.now(),has:false});
+      idx.items.sort(function(a,b){return b.updated-a.updated;});
+      go(idx.items[0].id);return;
+    }
+    saveIdx();render();
+  }
+  var ov=document.createElement('div');
+  ov.className='tl-ov';ov.hidden=true;
+  ov.setAttribute('role','dialog');ov.setAttribute('aria-modal','true');ov.setAttribute('aria-label','Meine Turniere');
+  document.body.appendChild(ov);
+  var armed=null,armT=0;
+  function render(){
+    var items=idx.items.slice().sort(function(a,b){return b.updated-a.updated;});
+    ov.innerHTML='<div class="tl-box"><div class="tl-head"><h2>Meine Turniere</h2><button type="button" class="tl-x" data-tl="close" aria-label="Schließen">&times;</button></div>'+
+      '<p class="tl-hint">Jedes Turnier wird für sich gespeichert, zum Beispiel pro Klasse. Fertige Turniere kannst du hier löschen.</p>'+
+      '<div class="tl-list">'+items.map(function(t){
+        var act=t.id===idx.active,nm=t.name||(t.has?'Turnier':'Neues Turnier');
+        return '<div class="tl-item'+(act?' act':'')+'"><div class="tl-t"><strong>'+esc(nm)+'</strong>'+(act?'<span class="tl-tag">geöffnet</span>':'')+
+          '<span class="tl-sub">'+esc(t.has?(t.info||'')+(t.info?' · ':'')+'zuletzt '+when(t.updated):'noch leer')+'</span></div>'+
+          '<div class="tl-act">'+(act?'':'<button type="button" class="tl-b" data-tl="open-t" data-id="'+t.id+'">Öffnen</button>')+
+          '<button type="button" class="tl-b tl-del" data-tl="del" data-id="'+t.id+'">'+(armed===t.id?'Wirklich löschen?':'Löschen')+'</button></div></div>';
+      }).join('')+'</div>'+
+      '<div class="tl-foot"><button type="button" class="tl-b tl-pri" data-tl="new">+ Neues Turnier</button></div></div>';
+  }
+  document.addEventListener('click',function(e){
+    var b=e.target.closest?e.target.closest('[data-tl]'):null;
+    if(!b){if(e.target===ov)api.close();return;}
+    var a=b.getAttribute('data-tl'),id=b.getAttribute('data-id');
+    if(a==='open')api.open();
+    else if(a==='close')api.close();
+    else if(a==='new')newT();
+    else if(a==='open-t')openT(id);
+    else if(a==='del'){
+      if(armed===id){armed=null;clearTimeout(armT);delT(id);}
+      else{armed=id;clearTimeout(armT);armT=setTimeout(function(){armed=null;if(!ov.hidden)render();},4000);render();}
+    }
+    else if(a==='png')exp('png');
+    else if(a==='pdf')exp('pdf');
+    else if(a==='xclose')xclose();
+  });
+  document.addEventListener('keydown',function(e){if(e.key==='Escape'){if(!ov.hidden)api.close();else xclose();}});
+
+  /* ---------- Endtabelle als Bild / PDF ---------- */
+  var xo=document.createElement('div');xo.className='tl-ov';xo.hidden=true;
+  xo.setAttribute('role','dialog');xo.setAttribute('aria-modal','true');xo.setAttribute('aria-label','Tabelle exportieren');
+  document.body.appendChild(xo);
+  var cur=null;
+  function xclose(){xo.hidden=true;xo.innerHTML='';if(cur&&cur.url)URL.revokeObjectURL(cur.url);cur=null;document.documentElement.style.overflow='';}
+  function grab(){
+    var t=document.querySelector('#app table.tbl:not(.sm)');if(!t)return null;
+    var heads=[].map.call(t.querySelectorAll('thead th'),function(h){return h.textContent.trim();});
+    var rows=[].map.call(t.querySelectorAll('tbody tr'),function(r){
+      return {top:r.classList.contains('top'),gone:r.classList.contains('gone'),cells:[].map.call(r.children,function(c){
+        var x=c.cloneNode(true);[].forEach.call(x.querySelectorAll('.tag'),function(g){g.textContent=' ('+g.textContent.trim()+')';});
+        return {t:x.textContent.replace(/\s+/g,' ').trim(),left:c.classList.contains('nm')||c.tagName==='TH'&&false};
+      })};
+    });
+    var left=[].map.call(t.querySelectorAll('thead th'),function(h){return /name|team|spieler|mannschaft/i.test(h.textContent);});
+    var nameEl=document.getElementById('tname');
+    return {heads:heads,rows:rows,left:left,title:(nameEl&&nameEl.value)||document.title,app:document.title.replace(/\s*[-–|].*$/,'')};
+  }
+  function draw(d){
+    var sc=2,F='Barlow,"Helvetica Neue",Arial,sans-serif',ac=getComputedStyle(document.documentElement).getPropertyValue('--accent').trim();
+    if(/^#6|^#7|^#F|^#f/.test(ac)||!ac)ac='#1F5BD1';
+    var m=document.createElement('canvas'),g=m.getContext('2d');
+    var P=36,RH=44,HH=46,fs=22;
+    g.font='600 '+fs+'px '+F;
+    var cw=d.heads.map(function(h,i){
+      var w=g.measureText(h).width;
+      d.rows.forEach(function(r){var c=r.cells[i];if(c)w=Math.max(w,g.measureText(c.t).width);});
+      return Math.ceil(w+28);
+    });
+    var W=Math.max(cw.reduce(function(a,b){return a+b;},0)+P*2,520),H=P+86+HH+RH*d.rows.length+P;
+    m.width=W*sc;m.height=H*sc;g.scale(sc,sc);
+    g.fillStyle='#fff';g.fillRect(0,0,W,H);
+    g.textBaseline='middle';
+    g.fillStyle='#0F1B2D';g.font='700 38px '+F;g.textAlign='left';
+    var title=d.title,mw=W-P*2;while(g.measureText(title).width>mw&&title.length>4)title=title.slice(0,-2);
+    g.fillText(title===d.title?title:title+'…',P,P+18);
+    g.fillStyle='#5B6B80';g.font='500 20px '+F;
+    var dt=new Date();
+    g.fillText((d.app&&d.app!==d.title?d.app+' · ':'')+'Stand '+pad(dt.getDate())+'.'+pad(dt.getMonth()+1)+'.'+dt.getFullYear()+', '+pad(dt.getHours())+':'+pad(dt.getMinutes())+' Uhr',P,P+56);
+    var y=P+86,x,extra=(W-P*2-cw.reduce(function(a,b){return a+b;},0));
+    var cws=cw.map(function(w,i){return w+(d.left[i]?Math.max(0,extra):0);});
+    g.fillStyle='#0F1B2D';g.fillRect(P,y,W-P*2,HH);
+    x=P;g.fillStyle='#fff';g.font='700 '+(fs-2)+'px '+F;
+    d.heads.forEach(function(h,i){
+      if(d.left[i]){g.textAlign='left';g.fillText(h,x+14,y+HH/2);}else{g.textAlign='center';g.fillText(h,x+cws[i]/2,y+HH/2);}
+      x+=cws[i];
+    });
+    d.rows.forEach(function(r,ri){
+      var ry=y+HH+ri*RH;
+      g.fillStyle=r.top?'#E3ECFC':(ri%2?'#F3F6FA':'#fff');g.fillRect(P,ry,W-P*2,RH);
+      x=P;
+      r.cells.forEach(function(c,i){
+        var left=d.left[i];
+        g.font=((i===0||left||r.top)?'700 ':'500 ')+fs+'px '+F;
+        g.fillStyle=r.gone?'#8A97A8':(i===0&&r.top?ac:'#0F1B2D');
+        if(left){g.textAlign='left';g.fillText(c.t,x+14,ry+RH/2);}else{g.textAlign='center';g.fillText(c.t,x+cws[i]/2,ry+RH/2);}
+        x+=cws[i];
+      });
+    });
+    g.strokeStyle='#D5DDE8';g.lineWidth=1;g.strokeRect(P+.5,y+.5,W-P*2-1,HH+RH*d.rows.length-1);
+    return m;
+  }
+  function pdfBytes(canvas){
+    var b64=canvas.toDataURL('image/jpeg',.93).split(',')[1],bin=atob(b64),jpg=new Uint8Array(bin.length);
+    for(var i=0;i<bin.length;i++)jpg[i]=bin.charCodeAt(i);
+    var iw=canvas.width,ih=canvas.height,PW=595,PH=842,mg=30,s=Math.min((PW-2*mg)/iw,(PH-2*mg)/ih),w=(iw*s).toFixed(2),h=(ih*s).toFixed(2),ty=(PH-mg-ih*s).toFixed(2);
+    var parts=[],len=0,offs=[];
+    function add(x){var u=typeof x==='string'?Uint8Array.from(x,function(c){return c.charCodeAt(0)&255;}):x;parts.push(u);len+=u.length;}
+    function obj(n,body){offs[n]=len;add(n+' 0 obj\n'+body+'\nendobj\n');}
+    add('%PDF-1.4\n');
+    obj(1,'<< /Type /Catalog /Pages 2 0 R >>');
+    obj(2,'<< /Type /Pages /Kids [3 0 R] /Count 1 >>');
+    obj(3,'<< /Type /Page /Parent 2 0 R /MediaBox [0 0 '+PW+' '+PH+'] /Resources << /XObject << /Im0 4 0 R >> >> /Contents 5 0 R >>');
+    offs[4]=len;add('4 0 obj\n<< /Type /XObject /Subtype /Image /Width '+iw+' /Height '+ih+' /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length '+jpg.length+' >>\nstream\n');add(jpg);add('\nendstream\nendobj\n');
+    var cs='q '+w+' 0 0 '+h+' '+mg+' '+ty+' cm /Im0 Do Q';
+    obj(5,'<< /Length '+cs.length+' >>\nstream\n'+cs+'\nendstream');
+    var xr=len,x='xref\n0 6\n0000000000 65535 f \n';
+    for(var k=1;k<=5;k++)x+=('0000000000'+offs[k]).slice(-10)+' 00000 n \n';
+    add(x+'trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n'+xr+'\n%%EOF');
+    var out=new Uint8Array(len),p=0;parts.forEach(function(u){out.set(u,p);p+=u.length;});
+    return out;
+  }
+  function fname(ext){return (cur.d.title||'Tabelle').replace(/[^\wäöüÄÖÜß\- ]+/g,'').trim().replace(/\s+/g,'-')+'-Endtabelle.'+ext;}
+  function deliver(blob,name,type){
+    var file;try{file=new File([blob],name,{type:type});}catch(e){file=null;}
+    function dl(){var u=URL.createObjectURL(blob),a=document.createElement('a');a.href=u;a.download=name;document.body.appendChild(a);a.click();setTimeout(function(){a.remove();URL.revokeObjectURL(u);},1500);}
+    try{
+      if(file&&navigator.canShare&&navigator.canShare({files:[file]})){
+        navigator.share({files:[file],title:name}).catch(function(err){if(!err||err.name!=='AbortError')dl();});return;
+      }
+    }catch(e){}
+    dl();
+  }
+  function exp(kind){
+    if(!cur)return;
+    if(kind==='png'){cur.canvas.toBlob(function(b){deliver(b,fname('png'),'image/png');},'image/png');}
+    else{deliver(new Blob([pdfBytes(cur.canvas)],{type:'application/pdf'}),fname('pdf'),'application/pdf');}
+  }
+  api.showExport=function(){
+    var d=grab();if(!d)return;
+    var c=draw(d);cur={d:d,canvas:c,url:null};
+    xo.innerHTML='<div class="tl-box tl-wide"><div class="tl-head"><h2>Tabelle speichern</h2><button type="button" class="tl-x" data-tl="xclose" aria-label="Schließen">&times;</button></div>'+
+      '<div class="tl-prev"><img alt="Vorschau der Tabelle" src="'+c.toDataURL('image/png')+'"></div>'+
+      '<p class="tl-hint">„Bild“ und „PDF“ öffnen das Teilen-Menü, dort kannst du in Fotos, Dateien oder per Nachricht speichern. Alternativ das Bild lange drücken.</p>'+
+      '<div class="tl-foot"><button type="button" class="tl-b tl-pri" data-tl="png">Als Bild (PNG)</button><button type="button" class="tl-b tl-pri" data-tl="pdf">Als PDF</button></div></div>';
+    xo.hidden=false;document.documentElement.style.overflow='hidden';
+  };
+  document.addEventListener('click',function(e){var b=e.target.closest&&e.target.closest('[data-tl-exp]');if(b)api.showExport();});
+  /* Export-Leiste automatisch über jeder Ranglisten-Tabelle einfügen */
+  var app=document.getElementById('app'),busy=false;
+  function inject(){
+    busy=false;
+    var t=app.querySelector('table.tbl:not(.sm)');
+    if(!t||app.querySelector('.tl-exp'))return;
+    var w=t.closest('.tblwrap')||t,bar=document.createElement('div');bar.className='tl-exp';
+    bar.innerHTML='<button type="button" class="tl-b" data-tl-exp="1">Tabelle als Bild oder PDF speichern</button>';
+    w.parentNode.insertBefore(bar,w);
+  }
+  if(app&&window.MutationObserver)new MutationObserver(function(){if(!busy){busy=true;requestAnimationFrame(inject);}}).observe(app,{childList:true,subtree:true});
+  return api;
+})();
+
 function load(){
-  try{var raw=localStorage.getItem(KEY);if(raw){var o=JSON.parse(raw);if(valid(o))return normalize(o);}}catch(e){}
+  try{var raw=TL.read();if(raw){var o=JSON.parse(raw);if(valid(o))return normalize(o);}}catch(e){}
   return defaults();
 }
-function save(){try{localStorage.setItem(KEY,JSON.stringify(S));}catch(e){}}
+function save(){TL.save(S);}
 var S=load();
 function nameOf(id){for(var i=0;i<S.players.length;i++){if(S.players[i].id===id)return S.players[i].name;}return '?';}
 
@@ -248,7 +511,7 @@ function seg(key,opts,cur,disabled){
 }
 function header(){
   var tabs=[['setup','Spieler'],['rounds','Runden'],['ranking','Rangliste']];
-  return '<header class="top"><div class="top-in"><a class="home" href="racketsports.html" aria-label="Zur Startseite">&#8962;</a><input id="tname" class="tname" value="'+esc(S.name)+'" aria-label="Name des Turniers" maxlength="60">'+
+  return '<header class="top"><div class="top-in"><a class="home" href="racketsports.html" aria-label="Zur Startseite">&#8962;</a><button type="button" class="home tl-btn" data-tl="open" aria-label="Meine Turniere">&#9776;</button><input id="tname" class="tname" value="'+esc(S.name)+'" aria-label="Name des Turniers" maxlength="60">'+
     '<nav class="tabs" aria-label="Bereiche">'+tabs.map(function(t){
       return '<button type="button" class="tab" data-act="tab" data-v="'+t[0]+'" aria-current="'+(S.tab===t[0]?'page':'false')+'">'+t[1]+
         (t[0]==='rounds'&&S.rounds.length?'<span class="count">'+S.rounds.length+'</span>':'')+'</button>';
@@ -293,12 +556,12 @@ function viewSetup(){
       '<div class="row"><div class="rl"><strong>Pausierende erhalten</strong><p class="hint">Gilt nur, wenn mehr Spieler da sind als Plätze.</p></div>'+
         seg('pause',[['avg','Ø der Runde'],['zero','0 Punkte']],st.pause,false)+'</div>'+
       '<div class="startbar">'+start+'</div></section>'+
-    '<section class="card"><details class="bulk" id="backup" style="margin:0"><summary>Sicherung und neues Turnier</summary>'+
+    '<section class="card"><details class="bulk" id="backup" style="margin:0"><summary>Sicherung und Turniere</summary>'+
       '<p class="hint" style="margin:0 0 10px">Der Stand wird automatisch in diesem Browser gespeichert. Um ihn auf ein anderes Gerät zu übertragen, kopiere den Text und füge ihn dort unter „Wiederherstellen“ ein.</p>'+
       '<textarea id="bk" rows="4" aria-label="Sicherungstext"></textarea>'+
       '<div class="nbtns" style="margin-bottom:6px"><button type="button" class="btn" data-act="copybk">Sicherung kopieren</button><button type="button" class="btn" data-act="restorebk">Wiederherstellen</button></div>'+
       '<p id="bkmsg" class="hint" role="status"></p>'+
-      '<button type="button" class="link danger" data-act="newt">Neues Turnier beginnen (löscht alles)</button></details></section>'+
+      '<button type="button" class="link" data-act="newt">Turniere verwalten / neues Turnier starten</button></details></section>'+
     '</div></div>';
 }
 function courtCard(ri,mi,m){
@@ -503,7 +766,7 @@ app.addEventListener('click',function(e){
     case 'delround':arm(b,'Wirklich löschen? Nochmal tippen',deleteLastRound);break;
     case 'copybk':copyBackup();break;
     case 'restorebk':restoreBackup();break;
-    case 'newt':arm(b,'Wirklich alles löschen? Nochmal tippen',function(){S=defaults();save();render();window.scrollTo(0,0);});break;
+    case 'newt':TL.open();break;
   }
 });
 
