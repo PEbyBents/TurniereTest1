@@ -229,28 +229,29 @@ textarea{width:100%;padding:12px 14px;resize:vertical}
 .pausebar{margin-top:8px;padding:8px 12px;border-radius:10px;background:var(--warn-bg);color:var(--warn);align-items:center;font-size:15px}
 .pausebar .link{color:var(--warn)}
 .cfind{width:100%;max-width:420px}
-.crows{display:flex;flex-direction:column;gap:10px}
+.crows{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,370px),1fr));gap:10px;align-items:start}
 .crow[hidden]{display:none}
-.crow{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:8px 16px;align-items:center;padding:10px 14px;border:2px solid var(--line);border-radius:14px;background:var(--surface);min-width:0}
-.crow.fresh{border-color:var(--accent);border-width:3px;background:var(--surface-2);box-shadow:0 0 0 3px color-mix(in srgb,var(--accent) 22%,transparent)}
+.crow{display:flex;flex-direction:column;gap:4px;padding:6px 10px;border:2px solid var(--line);border-radius:12px;background:var(--surface);min-width:0}
+.crow.fresh{border-color:var(--accent);border-width:3px;padding:5px 9px;background:var(--surface-2)}
 .crow.freecourt{border-style:dashed;background:transparent}
-.cno{display:flex;flex-direction:column;align-items:center;min-width:64px;line-height:1}
-.cno span{font:600 12px var(--font-body);letter-spacing:.12em;text-transform:uppercase;color:var(--muted)}
-.cno strong{font:700 44px var(--font-display);color:var(--ink)}
+.chead{display:flex;align-items:center;gap:6px}
+.cno{font:600 13px var(--font-body);letter-spacing:.1em;text-transform:uppercase;color:var(--muted);display:flex;align-items:baseline;gap:6px}
+.cno strong{font:700 32px/1 var(--font-display);color:var(--ink);letter-spacing:0}
 .crow.fresh .cno strong{color:var(--accent)}
-.newtag,.frei{display:none;font:700 12px var(--font-body);font-style:normal;letter-spacing:.1em;padding:2px 8px;border-radius:999px;margin-top:4px}
-.crow.fresh .newtag{display:inline-block;background:var(--accent);color:var(--on-accent)}
+.newtag,.frei{display:none;font:700 11px var(--font-body);font-style:normal;letter-spacing:.1em;padding:2px 8px;border-radius:999px}
+.crow{position:relative}
+.crow.brandnew .newtag{display:block;position:absolute;top:-11px;right:14px;background:var(--accent);color:var(--on-accent)}
 .frei{display:inline-block;color:var(--muted);border:1px solid var(--line)}
-.cplay{display:grid;grid-template-columns:minmax(0,1fr) auto auto auto minmax(0,1fr);gap:8px;align-items:center;min-width:0}
-.cplay.free-s{grid-template-columns:minmax(0,1fr);gap:2px}
-.cn{font-weight:700;font-size:20px;overflow-wrap:anywhere}
+.chead .timer{font-size:20px;min-width:44px;text-align:right}
+.chead .cback{margin-left:auto}
+.chead .btn{min-height:40px;padding:0 12px;font-size:15px;flex:none}
+.cplay{display:grid;grid-template-columns:minmax(0,1fr) auto auto auto minmax(0,1fr);gap:6px;align-items:center;min-width:0}
+.cplay.free-s{grid-template-columns:minmax(0,1fr);gap:0}
+.cn{font-weight:700;font-size:18px;overflow-wrap:anywhere;line-height:1.15}
 .cn.a{text-align:right}
-.cdash{font:700 26px var(--font-display);color:var(--muted)}
-.cact{display:flex;flex-direction:column;align-items:stretch;gap:4px;min-width:130px}
-.cact .timer{font-size:22px;text-align:center}
-.cact .link{min-height:32px;font-size:13px}
-.crow .alts{grid-column:1/-1}
-@media(max-width:620px){.crow{grid-template-columns:auto minmax(0,1fr)}.cact{grid-column:1/-1;flex-direction:row;align-items:center;justify-content:space-between}.cact .timer{text-align:left}}
+.cdash{font:700 22px var(--font-display);color:var(--muted)}
+.cback{min-height:36px;font-size:12px;padding:0 2px}
+.crow .alts{margin:0}
 </style>
 
 </head>
@@ -851,29 +852,29 @@ function scoreInputs(m,side){
 }
 function courtRunning(c,m){
   var dur=S.settings.mode==='time'?S.settings.minutes*60000:0;
-  var fresh=NOW()-m.t0<180000;
-  return '<article class="crow'+(fresh?' fresh':'')+'" id="court-'+c+'" data-t0="'+m.t0+'" data-names="'+esc((nameOf(m.a)+' '+nameOf(m.b)).toLowerCase())+'">'+
-    '<div class="cno"><span>Platz</span><strong>'+c+'</strong><em class="newtag">NEU</em></div>'+
+  var age=NOW()-m.t0;
+  return '<article class="crow'+(age<180000?' fresh':'')+(age<30000?' brandnew':'')+'" id="court-'+c+'" data-t0="'+m.t0+'" data-names="'+esc((nameOf(m.a)+' '+nameOf(m.b)).toLowerCase())+'">'+
+    '<div class="chead"><span class="cno">Platz <strong>'+c+'</strong></span><em class="newtag">NEU</em><button type="button" class="link cback" data-act="cancelm" data-id="'+m.id+'">zurückstellen</button><span class="timer" data-t0="'+m.t0+'" data-dur="'+dur+'"></span>'+
+    '<button type="button" id="fin-'+m.id+'" class="btn primary" data-act="finish" data-id="'+m.id+'"'+(scoreOk(m)?'':' disabled')+'>Speichern</button></div>'+
     '<div class="cplay"><span class="cn a">'+esc(nameOf(m.a))+'</span>'+scoreInputs(m,'a').replace('class="score a"','class="score sm a"')+
       '<span class="cdash">:</span>'+scoreInputs(m,'b').replace('class="score b"','class="score sm b"')+'<span class="cn b">'+esc(nameOf(m.b))+'</span></div>'+
-    '<div class="cact"><span class="timer" data-t0="'+m.t0+'" data-dur="'+dur+'"></span>'+
-    '<button type="button" id="fin-'+m.id+'" class="btn primary" data-act="finish" data-id="'+m.id+'"'+(scoreOk(m)?'':' disabled')+'>Speichern</button>'+
-    '<button type="button" class="link" data-act="cancelm" data-id="'+m.id+'">zurückstellen</button></div></article>';
+    '</article>';
 }
 function courtFree(c,sug,alts){
   var body;
   if(sug){
-    body='<div class="cplay free-s"><span class="names">'+esc(nameOf(sug.a))+' – '+esc(nameOf(sug.b))+'</span><span class="meta">Runde '+sug.round+(sug.late?' · nachträglich':'')+'</span></div>'+
-      '<div class="cact"><button type="button" class="btn primary" data-act="startm" data-id="'+sug.id+'" data-court="'+c+'">Spiel starten</button></div>';
+    body='<div class="chead"><span class="cno">Platz <strong>'+c+'</strong></span><em class="frei">frei</em>'+
+      '<button type="button" class="btn primary" data-act="startm" data-id="'+sug.id+'" data-court="'+c+'">Spiel starten</button></div>'+
+      '<div class="cplay free-s"><span class="names">'+esc(nameOf(sug.a))+' – '+esc(nameOf(sug.b))+'</span><span class="meta">Runde '+sug.round+(sug.late?' · nachträglich':'')+'</span></div>';
     if(alts.length){
       body+='<details class="alts"><summary>Andere Paarung wählen</summary><div class="list">'+alts.map(function(m){
         return '<button type="button" class="btn" data-act="startm" data-id="'+m.id+'" data-court="'+c+'">'+esc(nameOf(m.a))+' – '+esc(nameOf(m.b))+' <small style="color:var(--muted)">Runde '+m.round+'</small></button>';
       }).join('')+'</div></details>';
     }
   }else{
-    body='<div class="cplay"><span class="hint" style="margin:0">Keine Paarung möglich (alle gespielt oder Spieler beschäftigt/pausiert).</span></div>';
+    body='<div class="chead"><span class="cno">Platz <strong>'+c+'</strong></span><em class="frei">frei</em></div><div class="cplay free-s"><span class="hint" style="margin:0">Keine Paarung möglich.</span></div>';
   }
-  return '<article class="crow freecourt" id="court-'+c+'"><div class="cno"><span>Platz</span><strong>'+c+'</strong><em class="frei">frei</em></div>'+body+'</article>';
+  return '<article class="crow freecourt" id="court-'+c+'">'+body+'</article>';
 }
 function viewCourts(){
   if(!S.started)return emptyStarted('Noch keine Plätze in Betrieb');
@@ -1133,7 +1134,7 @@ function applyFilter(){
 }
 function updateTimers(){
   var now=NOW();
-  document.querySelectorAll('.crow[data-t0]').forEach(function(r){r.classList.toggle('fresh',now-(+r.dataset.t0)<180000);});
+  document.querySelectorAll('.crow[data-t0]').forEach(function(r){var ag=now-(+r.dataset.t0);r.classList.toggle('fresh',ag<180000);r.classList.toggle('brandnew',ag<30000);});
   document.querySelectorAll('.timer').forEach(function(el){
     var t0=+el.dataset.t0,dur=+el.dataset.dur;
     if(dur>0){
