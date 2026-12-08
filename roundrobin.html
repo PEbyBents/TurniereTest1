@@ -252,6 +252,12 @@ textarea{width:100%;padding:12px 14px;resize:vertical}
 .cdash{font:700 22px var(--font-display);color:var(--muted)}
 .cback{min-height:36px;font-size:12px;padding:0 2px}
 .crow .alts{margin:0}
+.pills.names{gap:6px}
+.pills.names .pill{min-width:0;min-height:42px;padding:0 12px;font-size:16px}
+.pills.names .dot{color:var(--accent);font-size:11px}
+.pills.names .ck{color:var(--good)}
+.plh{margin:18px 0 8px;font:700 20px var(--font-display);letter-spacing:.03em;text-transform:uppercase}
+.mrow .me{font-weight:800;text-decoration:underline;text-underline-offset:3px}
 </style>
 
 </head>
@@ -422,13 +428,13 @@ function standings(S,sort){
 function defaults(){
   return {v:1,pausedAt:0,name:'Round Robin Turnier',players:[],
     settings:{courts:6,mode:'target',target:11,total:24,minutes:6,estMin:8,maxRounds:0,order:'random',auto:true,sort:'wins'},
-    matches:[],nextId:1,started:false,tab:'setup',selRound:0,pSort:'wait'};
+    matches:[],nextId:1,started:false,tab:'setup',selRound:0,selPlayer:'',pSort:'wait'};
 }
 function valid(o){return o&&Array.isArray(o.players)&&Array.isArray(o.matches)&&o.settings;}
 function normalize(o){
   var d=defaults();
   o.settings=Object.assign({},d.settings,o.settings);
-  ['name','started','tab','selRound','pSort','nextId','pausedAt'].forEach(function(k){if(o[k]===undefined)o[k]=d[k];});
+  ['name','started','tab','selRound','selPlayer','pSort','nextId','pausedAt'].forEach(function(k){if(o[k]===undefined)o[k]=d[k];});
   return o;
 }
 /* ===== Turnierverwaltung + Export (gemeinsames Modul) ===== */
@@ -943,17 +949,33 @@ function roundList(){
 function roundDone(r){return S.matches.filter(function(m){return m.round===r;}).every(function(m){return m.status==='done';});}
 function viewPlan(){
   if(!S.started)return emptyStarted('Noch kein Spielplan');
-  var rounds=roundList();
-  var cur=currentRound(S);
-  var sel=S.selRound&&rounds.indexOf(S.selRound)>=0?S.selRound:(rounds.indexOf(cur)>=0?cur:rounds[rounds.length-1]);
-  var pills='<div class="pills" role="group" aria-label="Runde wählen">'+rounds.map(function(r){
-    return '<button type="button" class="pill" data-act="round" data-v="'+r+'" aria-pressed="'+(sel===r)+'">'+r+'<span class="ck"'+(roundDone(r)?'':' hidden')+'> ✓</span></button>';
+  var act=S.players.filter(function(p){return p.state!=='removed';}).sort(function(x,y){return x.name.localeCompare(y.name);});
+  if(!act.length)return emptyStarted('Noch keine Spieler');
+  var sel=null;act.forEach(function(p){if(p.id===S.selPlayer)sel=p;});
+  if(!sel)sel=act[0];
+  var busy={};S.matches.forEach(function(m){if(m.status==='play'){busy[m.a]=true;busy[m.b]=true;}});
+  var pills='<div class="pills names" role="group" aria-label="Spieler wählen">'+act.map(function(p){
+    var open=S.matches.some(function(m){return m.status!=='done'&&(m.a===p.id||m.b===p.id);});
+    return '<button type="button" class="pill" data-act="selp" data-v="'+p.id+'" aria-pressed="'+(sel.id===p.id)+'">'+esc(p.name)+
+      (busy[p.id]?' <span class="dot" title="spielt gerade">&#9679;</span>':'')+(open?'':' <span class="ck">&#10003;</span>')+'</button>';
   }).join('')+'</div>';
-  var ms=S.matches.filter(function(m){return m.round===sel;}).sort(function(x,y){return x.id-y.id;});
-  var done=ms.filter(function(m){return m.status==='done';}).length;
-  return pills+'<div class="rhead"><h2>Runde '+sel+'</h2><p class="prog">'+done+' von '+ms.length+' Partien gespielt</p></div>'+
-    '<p class="hint" style="margin:-12px 0 0">Der Plan zeigt, wer in welcher Runde gegen wen spielt. Gespielt wird flexibel: Wer fertig ist, bekommt den nächsten freien Gegner, auch aus einer späteren Runde. Ergebnisse kannst du hier direkt eintragen oder korrigieren.</p>'+
-    '<div class="plan">'+ms.map(matchRow).join('')+'</div>';
+  var mine=S.matches.filter(function(m){return m.a===sel.id||m.b===sel.id;});
+  var run=mine.filter(function(m){return m.status==='play';});
+  var wait=mine.filter(function(m){return m.status==='wait';}).sort(function(x,y){
+    var a=PRED[x.id],b=PRED[y.id];a=a===undefined?1e13:a;b=b===undefined?1e13:b;return a-b||x.round-y.round||x.id-y.id;});
+  var done=mine.filter(function(m){return m.status==='done';}).sort(function(x,y){return (y.t1||0)-(x.t1||0)||y.id-x.id;});
+  var t=null;standings(S,'wins').forEach(function(r){if(r.id===sel.id)t=r;});
+  function rows(list){
+    return list.map(function(m){
+      return matchRow(m).replace('<span class="'+(m.a===sel.id?'a':'b')+'">','<span class="'+(m.a===sel.id?'a':'b')+' me">');
+    }).join('');
+  }
+  var open=run.concat(wait);
+  return pills+'<div class="rhead"><h2>'+esc(sel.name)+(sel.state==='paused'?' <span class="tag warn">pausiert</span>':'')+'</h2>'+
+    '<p class="prog">'+done.length+' gespielt, '+open.length+' offen'+(t?' · '+t.w+' S / '+t.l+' N'+(t.d?' / '+t.d+' U':''):'')+'</p></div>'+
+    '<p class="hint" style="margin:-12px 0 0">Hier siehst du alle Paarungen des gewählten Spielers: was noch kommt und was schon gespielt ist. Ergebnisse kannst du direkt eintragen oder korrigieren.</p>'+
+    '<h3 class="plh">Noch zu spielen ('+open.length+')</h3><div class="plan">'+(open.length?rows(open):'<p class="hint">Alle Spiele gespielt.</p>')+'</div>'+
+    '<h3 class="plh">Gespielt ('+done.length+')</h3><div class="plan">'+(done.length?rows(done):'<p class="hint">Noch kein Spiel gespielt.</p>')+'</div>';
 }
 
 /* ---------- Ansicht: Pro Spieler ---------- */
@@ -1096,17 +1118,14 @@ function restoreBackup(){
     S=normalize(o);save();render();window.scrollTo(0,0);
   }catch(e){msg('Das ist keine gültige Sicherung. Bitte den kompletten Text einfügen.');}
 }
+var planTimer=0;
 function refreshMatchUI(m){
   var row=document.getElementById('mrow-'+m.id);
   if(row){
+    var was=row.className;
     row.className='mrow '+m.status;
     var st=row.querySelector('.st');if(st)st.innerHTML=statusHtml(m);
-    var ck=document.querySelector('.pill[data-v="'+m.round+'"] .ck');if(ck)ck.hidden=!roundDone(m.round);
-    var prog=document.querySelector('.prog');
-    if(prog){
-      var ms=S.matches.filter(function(x){return x.round===m.round;});
-      prog.textContent=ms.filter(function(x){return x.status==='done';}).length+' von '+ms.length+' Partien gespielt';
-    }
+    if(was!==row.className&&S.tab==='plan'){clearTimeout(planTimer);planTimer=setTimeout(function(){render();},1200);}
   }
   var fb=document.getElementById('fin-'+m.id);if(fb)fb.disabled=!scoreOk(m);
 }
@@ -1193,6 +1212,7 @@ app.addEventListener('click',function(e){
   switch(act){
     case 'tab':S.tab=v;save();render();window.scrollTo(0,0);break;
     case 'round':S.selRound=+v;save();render();break;
+    case 'selp':S.selPlayer=v;save();render();window.scrollTo(0,0);break;
     case 'rm':S.players=S.players.filter(function(p){return p.id!==id;});save();render();break;
     case 'demo':
       addNames(['Anna','Ben','Clara','David','Emma','Felix','Greta','Hannah','Ida','Jonas','Klara','Luca']);
