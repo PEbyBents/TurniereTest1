@@ -179,6 +179,19 @@ textarea{width:100%;padding:12px 14px;resize:vertical}
 .tl-prev{overflow:auto;border:1px solid var(--line);border-radius:10px;background:#fff;margin-top:12px;max-height:60vh}
 .tl-prev img{display:block;width:100%;height:auto;min-width:420px}
 .tl-exp{margin:0 0 12px}
+.ctl{display:flex;flex-wrap:wrap;align-items:center;gap:10px}
+.timer{font:700 40px var(--font-display);font-variant-numeric:tabular-nums;color:var(--ink)}
+.timer.over{color:var(--bad)}
+.rtimer{display:flex;flex-wrap:wrap;align-items:center;gap:14px 20px}
+.grip{flex:none;width:44px;height:44px;border:0;border-radius:8px;background:var(--surface);color:var(--muted);font-size:22px;line-height:1;cursor:grab;touch-action:none}
+
+.plist li.dragging{position:relative;z-index:5;box-shadow:0 8px 24px rgba(0,0,0,.28);user-select:none;-webkit-user-select:none}
+.plist .grip{width:36px;height:40px;font-size:20px}
+.rbtn{min-height:36px;padding:0 10px;border:1px solid var(--line);border-radius:8px;background:var(--surface);color:var(--ink);font:600 14px var(--font-body);cursor:pointer;white-space:nowrap}
+.rbtn[aria-pressed="true"]{background:var(--accent);border-color:var(--accent);color:var(--on-accent)}
+.edsel{display:flex;flex-direction:column;gap:8px;flex:1;min-width:0}
+.slotsel{min-height:48px;width:100%;border:1px solid var(--line);border-radius:10px;background:var(--surface);color:var(--ink);font:600 17px var(--font-body);padding:0 8px}
+.court.editing .team{align-items:stretch;flex-direction:column;gap:6px}
 </style>
 
 </head>
@@ -212,25 +225,69 @@ function computeStats(players,rounds,settings,startOrder,upTo){
     rd.rest.forEach(function(id){var s=S[id];if(!s)return;s.rests++;if(settings.pause==='avg')s.pts+=avg;});
   }
   var list=Object.keys(S).map(function(k){return S[k];});
-  list.sort(function(x,y){return (y.pts-x.pts)||(y.diff-x.diff)||(y.wins-x.wins)||(x.pos-y.pos);});
+  if(settings.sort==='wins')list.sort(function(x,y){return (y.wins-x.wins)||(y.diff-x.diff)||(y.pts-x.pts)||(x.pos-y.pos);});
+  else list.sort(function(x,y){return (y.pts-x.pts)||(y.diff-x.diff)||(y.wins-x.wins)||(x.pos-y.pos);});
   list.forEach(function(s,i){s.rank=i+1;});
   return list;
 }
-function makeRound(players,rounds,settings,startOrder){
+function pkey(a,b){return a<b?a+'|'+b:b+'|'+a;}
+function history(rounds){
+  var h={p:{},o:{}};
+  rounds.forEach(function(rd){rd.matches.forEach(function(m){
+    h.p[pkey(m.a[0],m.a[1])]=(h.p[pkey(m.a[0],m.a[1])]||0)+1;
+    h.p[pkey(m.b[0],m.b[1])]=(h.p[pkey(m.b[0],m.b[1])]||0)+1;
+    m.a.forEach(function(x){m.b.forEach(function(y){h.o[pkey(x,y)]=(h.o[pkey(x,y)]||0)+1;});});
+  });});
+  return h;
+}
+function groupCost(h,g){
+  var c=3*(h.p[pkey(g[0],g[1])]||0)+3*(h.p[pkey(g[2],g[3])]||0);
+  [g[0],g[1]].forEach(function(x){[g[2],g[3]].forEach(function(y){c+=(h.o[pkey(x,y)]||0);});});
+  return c;
+}
+function orderCost(h,ids){var c=0;for(var i=0;i+3<ids.length;i+=4)c+=groupCost(h,ids.slice(i,i+4));return c;}
+function bestShuffle(h,mk){
+  var best=null,bc=1e9;
+  for(var t=0;t<300;t++){var o=mk(),c=orderCost(h,o);if(c<bc){bc=c;best=o;if(c===0)break;}}
+  return best;
+}
+function ordersToMatches(ids){
+  var out=[];
+  for(var c=0;c*4+3<ids.length;c++){var g=ids.slice(c*4,c*4+4);out.push({court:c+1,a:[g[0],g[1]],b:[g[2],g[3]],sa:null,sb:null});}
+  return out;
+}
+// opts: {draw:'rank'|'random'|'balanced'|'halves', forced:[ids die pausieren]}
+function makeRound(players,rounds,settings,startOrder,opts){
+  opts=opts||{};
   var stats=computeStats(players,rounds,settings,startOrder,rounds.length);
-  var n=stats.length;
-  var courts=Math.min(settings.courts,Math.floor(n/4));
+  var forced={};(opts.forced||[]).forEach(function(id){forced[id]=true;});
+  var avail=stats.filter(function(s){return !forced[s.id];});
+  if(Math.floor(avail.length/4)<1){forced={};avail=stats;}
+  var courts=Math.min(settings.courts,Math.floor(avail.length/4));
   var per=courts*4;
-  var pick=stats.slice().sort(function(x,y){return (x.games-y.games)||(x.rank-y.rank);}).slice(0,per);
+  var pick=avail.slice().sort(function(x,y){return (y.rests-x.rests)||(x.rank-y.rank);}).slice(0,per);
   var chosen={};pick.forEach(function(s){chosen[s.id]=true;});
   var playing=stats.filter(function(s){return chosen[s.id];});
-  var matches=[];
-  for(var c=0;c<courts;c++){
-    var g=playing.slice(c*4,c*4+4);
-    matches.push({court:c+1,a:[g[0].id,g[3].id],b:[g[1].id,g[2].id],sa:null,sb:null});
+  var ids=playing.map(function(s){return s.id;});
+  var draw=opts.draw||'rank',h=history(rounds),order;
+  if(draw==='random'){order=bestShuffle(h,function(){return shuffle(ids);});}
+  else if(draw==='halves'){
+    var half=Math.ceil(ids.length/2),up=ids.slice(0,half),lo=ids.slice(half);
+    order=bestShuffle(h,function(){return shuffle(up).concat(shuffle(lo));});
+  }else if(draw==='balanced'){
+    var m=playing.length,val=function(s){return settings.sort==='wins'?s.wins*1000+s.pts+s.diff/1000:s.pts+s.diff/1000;};
+    var teams=[];
+    for(var i=0;i<m/2;i++)teams.push({ids:[playing[i].id,playing[m-1-i].id],v:val(playing[i])+val(playing[m-1-i])});
+    teams.sort(function(x,y){return y.v-x.v;});
+    order=[];
+    for(var k=0;k+1<teams.length;k+=2)order=order.concat(teams[k].ids,teams[k+1].ids);
+  }else{
+    order=[];
+    for(var c=0;c<courts;c++){var g=ids.slice(c*4,c*4+4);order.push(g[0],g[3],g[1],g[2]);}
   }
+  var matches=ordersToMatches(order);
   var rest=stats.filter(function(s){return !chosen[s.id];}).map(function(s){return s.id;});
-  return {matches:matches,rest:rest};
+  return {matches:matches,rest:rest,draw:draw,forced:Object.keys(forced)};
 }
 // </logic>
 
@@ -241,12 +298,14 @@ function esc(s){return String(s).replace(/[&<>"']/g,function(c){return {'&':'&am
 function $(s){return document.querySelector(s);}
 
 function defaults(){
-  return {v:1,name:'Mexicano Turnier',players:[],settings:{courts:4,order:'random',total:0,pause:'avg'},startOrder:[],rounds:[],started:false,tab:'setup',selRound:0,rankRound:0};
+  return {v:1,name:'Mexicano Turnier',players:[],settings:{courts:4,order:'random',mode:'target',target:11,total:24,minutes:10,pause:'avg',sort:'pts'},nextRest:[],startOrder:[],rounds:[],started:false,tab:'setup',selRound:0,rankRound:0};
 }
 function valid(o){return o&&Array.isArray(o.players)&&Array.isArray(o.rounds)&&o.settings&&Array.isArray(o.startOrder);}
 function normalize(o){
-  var d=defaults();
-  o.settings=Object.assign({},d.settings,o.settings);
+  var d=defaults(),old=o.settings||{};
+  o.settings=Object.assign({},d.settings,old);
+  if(old.mode===undefined){o.settings.mode=old.total>0?'total':'target';o.settings.total=old.total>0?old.total:d.settings.total;}
+  if(!Array.isArray(o.nextRest))o.nextRest=[];
   ['name','started','tab','selRound','rankRound'].forEach(function(k){if(o[k]===undefined)o[k]=d[k];});
   return o;
 }
@@ -374,14 +433,14 @@ var TL=(function(){
   function xclose(){xo.hidden=true;xo.innerHTML='';if(cur&&cur.url)URL.revokeObjectURL(cur.url);cur=null;document.documentElement.style.overflow='';}
   function grab(){
     var t=document.querySelector('#app table.tbl:not(.sm)');if(!t)return null;
-    var heads=[].map.call(t.querySelectorAll('thead th'),function(h){return h.textContent.trim();});
+    var heads=[].map.call(t.querySelectorAll('thead th:not(.noexp)'),function(h){return h.textContent.trim();});
     var rows=[].map.call(t.querySelectorAll('tbody tr'),function(r){
-      return {top:r.classList.contains('top'),gone:r.classList.contains('gone'),cells:[].map.call(r.children,function(c){
+      return {top:r.classList.contains('top'),gone:r.classList.contains('gone'),cells:[].map.call(r.querySelectorAll(':scope>td:not(.noexp),:scope>th:not(.noexp)'),function(c){
         var x=c.cloneNode(true);[].forEach.call(x.querySelectorAll('.tag'),function(g){g.textContent=' ('+g.textContent.trim()+')';});
         return {t:x.textContent.replace(/\s+/g,' ').trim(),left:c.classList.contains('nm')||c.tagName==='TH'&&false};
       })};
     });
-    var left=[].map.call(t.querySelectorAll('thead th'),function(h){return /name|team|spieler|mannschaft/i.test(h.textContent);});
+    var left=[].map.call(t.querySelectorAll('thead th:not(.noexp)'),function(h){return /name|team|spieler|mannschaft/i.test(h.textContent);});
     var nameEl=document.getElementById('tname');
     return {heads:heads,rows:rows,left:left,title:(nameEl&&nameEl.value)||document.title,app:document.title.replace(/\s*[-–|].*$/,'')};
   }
@@ -504,9 +563,60 @@ function stepper(){
     '<output class="stepval" aria-label="Anzahl Plätze">'+c+'</output>'+
     '<button type="button" class="step" data-act="courts" data-d="1" aria-label="Einen Platz mehr"'+(c>=12?' disabled':'')+'>+</button></div>';
 }
+function numInput(key,val,label){
+  return '<input class="num" inputmode="numeric" pattern="[0-9]*" data-set="'+key+'" value="'+val+'" aria-label="'+label+'">';
+}
+function wertungRows(st){
+  var modeRow;
+  if(st.mode==='target')modeRow='<div class="row"><div class="rl"><strong>Zielpunktzahl</strong><p class="hint">Wer zuerst diese Punktzahl erreicht, gewinnt. Trag danach beide Ergebnisse ein.</p></div><div class="ctl">'+
+    seg('target',[['11','11'],['15','15'],['21','21']],st.target)+numInput('target',st.target,'Andere Zielpunktzahl')+'</div></div>';
+  else if(st.mode==='total')modeRow='<div class="row"><div class="rl"><strong>Gesamtpunkte pro Spiel</strong><p class="hint">Trägst du 15 ein, steht beim Gegner automatisch '+Math.max(0,st.total-15)+'.</p></div>'+numInput('total',st.total,'Gesamtpunkte pro Spiel')+'</div>';
+  else modeRow='<div class="row"><div class="rl"><strong>Spielzeit in Minuten</strong><p class="hint">In jeder Runde läuft ein Countdown mit Signalton.</p></div>'+numInput('minutes',st.minutes,'Spielzeit in Minuten')+'</div>';
+  return '<div class="row"><div class="rl"><strong>Wertung</strong><p class="hint">Kann jederzeit gewechselt werden.</p></div>'+
+    seg('mode',[['target','Bis Punkte'],['time','Auf Zeit'],['total','Gesamt']],st.mode,false)+'</div>'+modeRow;
+}
+function resultHint(){
+  var st=S.settings;
+  var t=st.mode==='target'?'Gespielt wird bis '+st.target+' Punkte.':st.mode==='total'?'Pro Spiel werden insgesamt '+st.total+' Punkte vergeben, ein Ergebnis ergänzt das andere automatisch.':'Gespielt wird auf Zeit ('+st.minutes+' Min). Trag danach die erzielten Punkte ein.';
+  return '<p class="hint" style="margin:-8px 0 0"><strong>'+t+'</strong></p>';
+}
+function setNum(t){
+  var key=t.dataset.set,lim={target:[1,99],total:[1,200],minutes:[1,90]}[key];
+  if(!lim)return;
+  var v=parseInt(String(t.value).replace(/\D/g,''),10);
+  if(isNaN(v))v=lim[0];
+  S.settings[key]=clamp(v,lim[0],lim[1]);
+  if(key==='minutes'){RT.run=false;RT.left=null;}
+  save();render();
+}
+var RT={run:false,end:0,left:null,beeped:false,ctx:null};
+function rtTotal(){return S.settings.minutes*60000;}
+function rtLeft(){return RT.run?Math.max(0,RT.end-Date.now()):(RT.left!=null?RT.left:rtTotal());}
+function rtFmt(ms){var q=Math.ceil(ms/1000),m=Math.floor(q/60);return m+':'+('0'+(q%60)).slice(-2);}
+function rtHtml(){
+  if(S.settings.mode!=='time')return '';
+  var l=rtLeft();
+  return '<section class="card rtimer"><output id="rtime" class="timer'+(l<=0?' over':'')+'">'+rtFmt(l)+'</output><div class="nbtns" style="margin:0">'+
+    '<button type="button" class="btn primary" data-act="rtgo">'+(RT.run?'Pause':(l<rtTotal()&&l>0?'Weiter':'Start'))+'</button>'+
+    '<button type="button" class="btn" data-act="rtreset">Zurücksetzen</button></div></section>';
+}
+function rtBeep(){try{var C=window.AudioContext||window.webkitAudioContext;if(!C)return;RT.ctx=RT.ctx||new C();var o=RT.ctx.createOscillator(),g=RT.ctx.createGain();o.connect(g);g.connect(RT.ctx.destination);o.frequency.value=880;g.gain.value=.3;o.start();o.stop(RT.ctx.currentTime+.9);}catch(e){}}
+function rtAct(a){
+  if(a==='rtgo'){
+    if(RT.run){RT.left=Math.max(0,RT.end-Date.now());RT.run=false;}
+    else{var l=rtLeft();if(l<=0)l=rtTotal();RT.end=Date.now()+l;RT.run=true;RT.beeped=false;
+      try{var C=window.AudioContext||window.webkitAudioContext;if(C){RT.ctx=RT.ctx||new C();if(RT.ctx.resume)RT.ctx.resume();}}catch(e){}}
+  }else{RT.run=false;RT.left=rtTotal();RT.beeped=false;}
+  render();
+}
+setInterval(function(){
+  var o=document.getElementById('rtime');if(!o)return;
+  var l=rtLeft();o.textContent=rtFmt(l);o.classList.toggle('over',l<=0);
+  if(RT.run&&l<=0){RT.run=false;RT.left=0;if(!RT.beeped){RT.beeped=true;rtBeep();}render();}
+},250);
 function seg(key,opts,cur,disabled){
   return '<div class="seg" role="group">'+opts.map(function(o){
-    return '<button type="button" data-act="seg" data-k="'+key+'" data-v="'+o[0]+'" aria-pressed="'+(cur===o[0])+'"'+(disabled?' disabled':'')+'>'+o[1]+'</button>';
+    return '<button type="button" data-act="seg" data-k="'+key+'" data-v="'+o[0]+'" aria-pressed="'+(String(cur)===String(o[0]))+'"'+(disabled?' disabled':'')+'>'+o[1]+'</button>';
   }).join('')+'</div>';
 }
 function header(){
@@ -530,12 +640,13 @@ function viewSetup(){
     '<form id="addform" class="addform" autocomplete="off"><label class="sr" for="pname">Name des Spielers</label>'+
     '<input id="pname" class="text" placeholder="Name eingeben" maxlength="30"'+(n>=30?' disabled':'')+'>'+
     '<button class="btn primary" type="submit"'+(n>=30?' disabled':'')+'>Hinzufügen</button></form>'+
+    (n>1?'<p class="hint" style="margin:0 0 10px">Tipp: Am Griff ⠿ ziehen, um die Reihenfolge zu ändern. Mit „Wie eingetragen“ gilt sie für Runde 1.</p>':'')+
     '<details class="bulk"><summary>Mehrere Namen auf einmal einfügen</summary>'+
     '<textarea id="bulk" rows="5" placeholder="Ein Name pro Zeile oder durch Komma getrennt"></textarea>'+
     '<button type="button" class="btn" data-act="bulk">Namen übernehmen</button></details>';
   var list=n?
-    '<ol class="plist">'+S.players.map(function(p,i){
-      return '<li><span class="pn">'+(i+1)+'</span><span class="pname">'+esc(p.name)+'</span>'+
+    '<ol class="plist" data-plist="1">'+S.players.map(function(p,i){
+      return '<li data-id="'+p.id+'">'+(S.started?'':'<button type="button" class="grip" aria-label="'+esc(p.name)+' verschieben, am Griff ziehen">⠿</button>')+'<span class="pn">'+(i+1)+'</span><span class="pname">'+esc(p.name)+'</span>'+
         (S.started?'':'<button type="button" class="x" data-act="rm" data-id="'+p.id+'" aria-label="'+esc(p.name)+' entfernen">&times;</button>')+'</li>';
     }).join('')+'</ol>':
     '<div class="empty"><p>Noch keine Spieler. Trag oben Namen ein oder füge eine ganze Liste auf einmal ein.</p>'+
@@ -551,8 +662,7 @@ function viewSetup(){
       '<div class="row"><div class="rl"><strong>Plätze</strong><p class="hint">'+hint+'</p></div>'+stepper()+'</div>'+
       '<div class="row"><div class="rl"><strong>Auslosung Runde 1</strong><p class="hint">Ab Runde 2 entscheidet die Rangliste.</p></div>'+
         seg('order',[['random','Zufällig'],['entered','Wie eingetragen']],st.order,S.started)+'</div>'+
-      '<div class="row"><div class="rl"><strong>Punkte pro Spiel</strong><p class="hint">Gesamtpunkte beider Teams, z. B. 24. Trägst du 15 ein, steht beim Gegner automatisch 9. Bei 0 trägst du beide Werte selbst ein.</p></div>'+
-        '<input id="total" class="num" inputmode="numeric" pattern="[0-9]*" value="'+st.total+'" aria-label="Gesamtpunkte pro Spiel"></div>'+
+      wertungRows(st)+
       '<div class="row"><div class="rl"><strong>Pausierende erhalten</strong><p class="hint">Gilt nur, wenn mehr Spieler da sind als Plätze.</p></div>'+
         seg('pause',[['avg','Ø der Runde'],['zero','0 Punkte']],st.pause,false)+'</div>'+
       '<div class="startbar">'+start+'</div></section>'+
@@ -577,6 +687,34 @@ function emptyRounds(title){
   return '<section class="card empty-big"><h2>'+title+'</h2><p>Trag zuerst die Spieler ein und starte das Turnier. Danach erscheinen hier die Paarungen und die Rangliste.</p>'+
     '<button type="button" class="btn primary" data-act="tab" data-v="setup">Zu den Spielern</button></section>';
 }
+var editing=false;
+var HOW={rank:'Je vier Spieler in Ranglisten-Reihenfolge bilden einen Platz. Der Erste und der Vierte der Gruppe spielen gegen den Zweiten und den Dritten.',
+  random:'Diese Runde wurde gemischt. Wiederholungen von Partnern und Gegnern werden möglichst vermieden.',
+  balanced:'Die Doppel wurden so gebildet, dass beide Teams eines Platzes möglichst gleich viele Punkte haben: Starke spielen mit Schwächeren zusammen.',
+  halves:'Obere und untere Ranglistenhälfte wurden getrennt gemischt, Wiederholungen werden möglichst vermieden.',
+  manual:'Die Paarungen dieser Runde wurden von Hand gesetzt.',
+  entered:'Runde 1 wurde in der Reihenfolge der Eingabe ausgelost.'};
+function hasScores(rd){return rd.matches.some(function(m){return m.sa!=null||m.sb!=null;});}
+function editCard(mi,m,restSet){
+  function sel(slot,cur){
+    var opts=S.players.slice().sort(function(x,y){return x.name.localeCompare(y.name);}).map(function(p){
+      return '<option value="'+p.id+'"'+(p.id===cur?' selected':'')+'>'+esc(p.name)+(restSet[p.id]?' (pausiert)':'')+'</option>';
+    }).join('');
+    return '<select class="slotsel" data-mi="'+mi+'" data-s="'+slot+'" aria-label="Spieler '+slot.toUpperCase()+', Platz '+m.court+'">'+opts+'</select>';
+  }
+  return '<article class="court editing"><h3>Platz '+m.court+'</h3>'+
+    '<div class="team a"><span class="tl">Team A</span><div class="edsel">'+sel('a0',m.a[0])+sel('a1',m.a[1])+'</div></div><div class="vs">gegen</div>'+
+    '<div class="team b"><span class="tl">Team B</span><div class="edsel">'+sel('b0',m.b[0])+sel('b1',m.b[1])+'</div></div></article>';
+}
+function drawPanel(rd,R){
+  var cur=rd.draw||(R===1?(S.settings.order==='random'?'random':'entered'):'rank');
+  var opts=R===1?[['random','Zufällig'],['entered','Wie eingetragen']]:[['rank','Rangliste'],['random','Zufällig'],['balanced','Doppel ausgeglichen'],['halves','Hälften mischen']];
+  var h='<section class="card"><h3 style="margin-bottom:10px">Paarungen dieser Runde ändern</h3>'+
+    '<div class="row" style="border:0;padding-top:0"><div class="rl"><strong>Auslosung</strong><p class="hint">Nochmal auf die gewählte Art tippen = neu würfeln. Möglich, solange kein Ergebnis eingetragen ist.</p></div>'+seg('draw',opts,cur,false)+'</div>';
+  if(R>1)h+='<div class="row"><div class="rl"><strong>Rangliste nach</strong><p class="hint">Gilt für Rangliste und Tabelle.</p></div>'+seg('sort',[['pts','Punkten'],['wins','Siegen']],S.settings.sort,false)+'</div>';
+  h+='<div class="nbtns"><button type="button" class="btn" data-act="edit">Paarungen von Hand setzen</button></div></section>';
+  return h;
+}
 function viewRounds(){
   if(!S.rounds.length)return emptyRounds('Noch keine Runde');
   var R=S.rounds.length,sel=clamp(S.selRound||R,1,R),rd=S.rounds[sel-1];
@@ -584,17 +722,23 @@ function viewRounds(){
     return '<button type="button" class="pill" data-act="round" data-v="'+(i+1)+'" aria-pressed="'+(sel===i+1)+'">'+(i+1)+'<span class="ck"'+(roundDone(r)?'':' hidden')+'> ✓</span></button>';
   }).join('')+'</div>';
   var done=rd.matches.filter(isDone).length;
-  var how=sel===1?'Runde 1 wurde '+(S.settings.order==='random'?'zufällig':'in der Reihenfolge der Eingabe')+' ausgelost.':
-    'Je vier Spieler in Ranglisten-Reihenfolge bilden einen Platz. Der Erste und der Vierte der Gruppe spielen gegen den Zweiten und den Dritten.';
-  var courts='<div class="courts">'+rd.matches.map(function(m,mi){return courtCard(sel-1,mi,m);}).join('')+'</div>';
+  var dm=rd.draw||(sel===1?(S.settings.order==='random'?'random':'entered'):'rank');
+  var how=sel===1&&dm==='random'?'Runde 1 wurde zufällig ausgelost.':(HOW[dm]||HOW.rank);
+  var restSet={};rd.rest.forEach(function(id){restSet[id]=true;});
+  var isEd=editing&&sel===R&&!hasScores(rd);
+  var courts='<div class="courts">'+rd.matches.map(function(m,mi){return isEd?editCard(mi,m,restSet):courtCard(sel-1,mi,m);}).join('')+'</div>';
   var rest=rd.rest.length?
     '<section class="card rest"><h3>Pausiert in dieser Runde</h3><ul class="chips">'+rd.rest.map(function(id){return '<li>'+esc(nameOf(id))+'</li>';}).join('')+'</ul>'+
     '<p class="hint">'+(S.settings.pause==='avg'?'Sie erhalten den Punktedurchschnitt der Runde.':'Sie erhalten 0 Punkte.')+'</p></section>':'';
   var actions;
   if(sel===R){
     var complete=roundDone(rd);
-    actions='<section class="card"><div class="row"><div class="rl"><strong>Plätze für die nächste Runde</strong><p class="hint">Kann vor jeder Auslosung angepasst werden.</p></div>'+stepper()+'</div>'+
-      '<div class="nbtns"><button type="button" id="nextbtn" class="btn primary big" data-act="next"'+(complete?'':' disabled')+'>Runde '+(R+1)+' auslosen</button>'+
+    var panel=isEd?'<section class="card"><p class="hint" style="margin:0 0 12px">Wähle für jeden Platz die Spieler aus. Der bisherige Spieler tauscht automatisch den Platz, auch mit den Pausierenden.</p><div class="nbtns"><button type="button" class="btn primary" data-act="edit">Fertig</button></div></section>':
+      (!hasScores(rd)?drawPanel(rd,R):'');
+    var nr=S.nextRest.filter(function(id){return S.players.some(function(p){return p.id===id;});});
+    var nrTxt=nr.length?'<p class="hint">Setzen in der nächsten Runde aus: <strong>'+nr.map(function(id){return esc(nameOf(id));}).join(', ')+'</strong>. Änderbar in der Rangliste.</p>':'';
+    actions=panel+'<section class="card"><div class="row"><div class="rl"><strong>Plätze für die nächste Runde</strong><p class="hint">Kann vor jeder Auslosung angepasst werden.</p></div>'+stepper()+'</div>'+nrTxt+
+      '<div class="nbtns"><button type="button" id="nextbtn" class="btn primary big" data-act="next"'+(complete&&!isEd?'':' disabled')+'>Runde '+(R+1)+' auslosen</button>'+
       '<button type="button" class="btn" data-act="toRank" data-v="'+sel+'">Rangliste nach Runde '+sel+'</button></div>'+
       '<p id="nexthint" class="hint">'+(complete?'Alle Ergebnisse sind eingetragen.':'Sobald alle Ergebnisse eingetragen sind, kann die nächste Runde ausgelost werden.')+'</p>'+
       '<button type="button" class="link danger" data-act="delround">Runde '+R+' löschen</button></section>';
@@ -603,7 +747,7 @@ function viewRounds(){
       '<div class="nbtns"><button type="button" class="btn primary" data-act="cur">Zur aktuellen Runde '+R+'</button><button type="button" class="btn" data-act="toRank" data-v="'+sel+'">Rangliste nach Runde '+sel+'</button></div></section>';
   }
   return pills+'<div class="rhead"><h2>Runde '+sel+'</h2><p class="prog" id="prog">'+done+' von '+rd.matches.length+' Spielen eingetragen</p></div>'+
-    '<p class="hint" style="margin:-12px 0 0">'+how+'</p>'+courts+rest+actions;
+    '<p class="hint" style="margin:-12px 0 0">'+how+'</p>'+resultHint()+(sel===R?rtHtml():'')+courts+rest+actions;
 }
 function viewRanking(){
   if(!S.rounds.length)return emptyRounds('Noch keine Rangliste');
@@ -615,6 +759,7 @@ function viewRanking(){
   var pills='<div class="pills" role="group" aria-label="Stand nach Runde">'+S.rounds.map(function(r,i){
     return '<button type="button" class="pill" data-act="rrank" data-v="'+(i+1)+'" aria-pressed="'+(k===i+1)+'">'+(i+1)+'</button>';
   }).join('')+'</div>';
+  var latest=k===R,nr={};S.nextRest.forEach(function(id){nr[id]=true;});
   var rows=cur.map(function(s){
     var mv='<span class="mv none">–</span>';
     if(prevRank){
@@ -623,13 +768,17 @@ function viewRanking(){
       else if(d<0)mv='<span class="mv down" aria-label="'+(-d)+' Plätze nach unten">▼ '+(-d)+'</span>';
     }
     var diff=(s.diff>0?'+':s.diff<0?'−':'')+Math.abs(s.diff);
+    var btn=latest?'<td class="noexp"><button type="button" class="rbtn" data-act="trest" data-id="'+s.id+'" aria-pressed="'+(!!nr[s.id])+'">'+(nr[s.id]?'setzt aus ✓':'aussetzen')+'</button></td>':'';
     return '<tr'+(s.rank<=3?' class="top"':'')+'><td class="rk">'+s.rank+'</td><td class="nm">'+esc(s.name)+(restSet[s.id]?'<span class="tag">pausiert</span>':'')+
-      '</td><td class="pts">'+s.pts+'</td><td>'+s.games+'</td><td>'+diff+'</td><td>'+mv+'</td></tr>';
+      '</td><td class="pts">'+s.pts+'</td><td>'+s.wins+'</td><td>'+s.games+'</td><td>'+diff+'</td><td>'+s.rests+'</td><td>'+mv+'</td>'+btn+'</tr>';
   }).join('');
   var note=!roundDone(rd)?'<p class="hint" style="margin:0 0 12px">Runde '+k+' ist noch nicht vollständig, es zählen die bisher eingetragenen Ergebnisse.</p>':'';
+  var nrList=S.nextRest.filter(function(id){return nr[id];});
+  var nrBox=latest?'<p class="hint" style="margin:12px 0 0">'+(nrList.length?'Setzen in Runde '+(R+1)+' aus: <strong>'+nrList.map(function(id){return esc(nameOf(id));}).join(', ')+'</strong>. <button type="button" class="link" data-act="clrrest">zurücksetzen</button>':'Ohne Auswahl rotieren die Pausen automatisch: Erst wenn alle einmal pausiert haben, pausiert jemand zum zweiten Mal. Mit „aussetzen“ legst du von Hand fest, wer in der nächsten Runde pausiert.')+'</p>':'';
   return '<div><h2 style="margin-bottom:10px">Stand nach Runde '+k+'</h2>'+pills+'</div>'+
-    '<section class="card">'+note+'<div class="tblwrap"><table class="tbl"><thead><tr><th>Pl.</th><th>Name</th><th>Punkte</th><th>Spiele</th><th>Diff.</th><th>±</th></tr></thead><tbody>'+rows+'</tbody></table></div>'+
-    '<p class="hint" style="margin-top:12px">Sortierung nach Punkten, dann Punktdifferenz, dann Siegen. Die Spalte ± zeigt die Veränderung gegenüber der Runde davor.</p></section>';
+    '<section class="card"><div class="row" style="border:0;padding-top:0"><div class="rl"><strong>Rangliste nach</strong><p class="hint">Bestimmt Tabelle und Paarungen der folgenden Runden.</p></div>'+seg('sort',[['pts','Punkten'],['wins','Siegen']],S.settings.sort,false)+'</div>'+
+    note+'<div class="tblwrap"><table class="tbl"><thead><tr><th>Pl.</th><th>Name</th><th>Punkte</th><th>Siege</th><th>Spiele</th><th>Diff.</th><th>Pausen</th><th>±</th>'+(latest?'<th class="noexp"></th>':'')+'</tr></thead><tbody>'+rows+'</tbody></table></div>'+nrBox+
+    '<p class="hint" style="margin-top:12px">'+(S.settings.sort==='wins'?'Sortierung nach Siegen, dann Punktdifferenz, dann Punkten.':'Sortierung nach Punkten, dann Punktdifferenz, dann Siegen.')+' Die Spalte ± zeigt die Veränderung gegenüber der Runde davor.</p></section>';
 }
 function render(){
   $('#app').innerHTML=header()+'<main>'+(S.tab==='setup'?viewSetup():S.tab==='rounds'?viewRounds():viewRanking())+'</main>';
@@ -653,17 +802,41 @@ function startTournament(){
   var ids=S.players.map(function(p){return p.id;});
   S.startOrder=S.settings.order==='random'?shuffle(ids):ids;
   S.rounds=[makeRound(S.players,[],S.settings,S.startOrder)];
+  S.rounds[0].draw=S.settings.order==='random'?'random':'entered';
+  S.nextRest=[];editing=false;
   S.started=true;S.tab='rounds';S.selRound=1;S.rankRound=0;
   save();render();window.scrollTo(0,0);
 }
 function nextRound(){
   var last=S.rounds[S.rounds.length-1];
   if(!last||!roundDone(last))return;
-  S.rounds.push(makeRound(S.players,S.rounds,S.settings,S.startOrder));
+  S.rounds.push(makeRound(S.players,S.rounds,S.settings,S.startOrder,{draw:'rank',forced:S.nextRest}));
+  S.nextRest=[];editing=false;
   S.selRound=S.rounds.length;S.rankRound=0;
   save();render();window.scrollTo(0,0);
 }
+function redraw(mode){
+  var R=S.rounds.length,rd=S.rounds[R-1];
+  if(!rd||hasScores(rd))return;
+  if(R===1){
+    var ids=S.players.map(function(p){return p.id;});
+    if(mode==='entered'){S.startOrder=ids;S.settings.order='entered';}else{S.startOrder=shuffle(ids);S.settings.order='random';}
+    var nr=makeRound(S.players,[],S.settings,S.startOrder);nr.draw=mode;S.rounds[0]=nr;
+  }else{
+    S.rounds[R-1]=makeRound(S.players,S.rounds.slice(0,R-1),S.settings,S.startOrder,{draw:mode,forced:rd.forced});
+  }
+  editing=false;save();render();
+}
+function setSlot(mi,slot,id){
+  var rd=S.rounds[S.rounds.length-1],m=rd.matches[mi],arr=slot[0]==='a'?m.a:m.b,i=+slot[1],cur=arr[i];
+  if(cur===id||hasScores(rd))return;
+  var done=false;
+  rd.matches.forEach(function(mm){['a','b'].forEach(function(t){[0,1].forEach(function(j){if(!done&&mm[t][j]===id){mm[t][j]=cur;done=true;}});});});
+  if(!done){var ri=rd.rest.indexOf(id);if(ri>=0)rd.rest[ri]=cur;}
+  arr[i]=id;rd.draw='manual';save();render();
+}
 function deleteLastRound(){
+  editing=false;
   if(S.rounds.length<=1){S.rounds=[];S.started=false;S.startOrder=[];S.tab='setup';}
   else{S.rounds.pop();}
   S.selRound=0;S.rankRound=0;save();render();window.scrollTo(0,0);
@@ -710,7 +883,7 @@ function onScore(t){
   if(clean!==t.value)t.value=clean;
   var v=clean===''?null:parseInt(clean,10);
   m['s'+side]=v;
-  var total=S.settings.total;
+  var total=S.settings.mode==='total'?S.settings.total:0;
   if(total>0){
     var ot=document.getElementById('sc-'+ri+'-'+mi+'-'+other);
     if(v===null){m['s'+other]=null;if(ot)ot.value='';}
@@ -719,8 +892,58 @@ function onScore(t){
   save();refreshRound(ri,mi);
 }
 
-/* ---------- Events ---------- */
 var app=$('#app');
+/* ---------- Ziehen und Ablegen ---------- */
+var drag=null;
+function shiftLi(li,fn){li.style.transform='';var t0=li.getBoundingClientRect().top;fn();var t1=li.getBoundingClientRect().top;drag.startY+=t1-t0;}
+function updateDrag(){
+  var li=drag.li,guard=0;
+  while(guard++<60){
+    li.style.transform='translateY('+(drag.y-drag.startY)+'px)';
+    var r=li.getBoundingClientRect(),c=r.top+r.height/2;
+    var nx=li.nextElementSibling,pv=li.previousElementSibling,moved=false;
+    if(nx){var nr=nx.getBoundingClientRect();if(c>nr.top+nr.height/2){(function(n){shiftLi(li,function(){drag.ul.insertBefore(li,n.nextSibling);});})(nx);moved=true;}}
+    if(!moved&&pv){var pr=pv.getBoundingClientRect();if(c<pr.top+pr.height/2){(function(q){shiftLi(li,function(){drag.ul.insertBefore(li,q);});})(pv);moved=true;}}
+    if(!moved)break;
+  }
+}
+function autoScroll(){
+  if(!drag)return;
+  var d=0;
+  if(drag.y<80)d=-14;else if(drag.y>window.innerHeight-80)d=14;
+  if(!d)return;
+  var before=window.scrollY;window.scrollBy(0,d);
+  var moved=window.scrollY-before;
+  if(moved){drag.startY-=moved;updateDrag();}
+}
+function endDrag(e){
+  if(!drag||(e&&e.pointerId!==drag.pid))return;
+  var d=drag;drag=null;
+  clearInterval(d.timer);
+  d.li.style.transform='';d.li.classList.remove('dragging');
+  var ids=[].slice.call(d.ul.children).map(function(x){return x.dataset.id;});
+  var map={};S.players.forEach(function(p){map[p.id]=p;});
+  if(ids.length===S.players.length&&ids.every(function(id){return map[id];})){S.players=ids.map(function(id){return map[id];});save();}
+  render();
+}
+app.addEventListener('pointerdown',function(e){
+  var h=e.target.closest('.grip');
+  if(!h||drag)return;
+  var li=h.closest('li');
+  e.preventDefault();
+  drag={li:li,ul:li.parentNode,startY:e.clientY,y:e.clientY,pid:e.pointerId};
+  try{h.setPointerCapture(e.pointerId);}catch(x){}
+  li.classList.add('dragging');
+  drag.timer=setInterval(autoScroll,16);
+});
+app.addEventListener('pointermove',function(e){
+  if(!drag||e.pointerId!==drag.pid)return;
+  drag.y=e.clientY;updateDrag();
+});
+app.addEventListener('pointerup',endDrag);
+app.addEventListener('pointercancel',endDrag);
+
+/* ---------- Events ---------- */
 app.addEventListener('input',function(e){
   var t=e.target;
   if(t.classList&&t.classList.contains('score'))onScore(t);
@@ -728,10 +951,8 @@ app.addEventListener('input',function(e){
 app.addEventListener('change',function(e){
   var t=e.target;
   if(t.id==='tname'){S.name=t.value.trim()||'Mexicano Turnier';save();}
-  else if(t.id==='total'){
-    var v=parseInt(t.value.replace(/\D/g,''),10);
-    S.settings.total=isNaN(v)?0:clamp(v,0,200);save();render();
-  }
+  else if(t.classList&&t.classList.contains('slotsel')){setSlot(+t.dataset.mi,t.dataset.s,t.value);}
+  else if(t.dataset&&t.dataset.set){setNum(t);}
 });
 app.addEventListener('submit',function(e){
   if(e.target.id==='addform'){
@@ -760,7 +981,23 @@ app.addEventListener('click',function(e){
       if(addNames(ta.value.split(/[\n,;]+/)))render();
       break;
     case 'courts':S.settings.courts=clamp(S.settings.courts+(+b.dataset.d),1,12);save();render();break;
-    case 'seg':S.settings[b.dataset.k]=v;save();render();break;
+    case 'seg':
+      if(b.dataset.k==='draw'){redraw(v);break;}
+      if(b.dataset.k==='target')S.settings.target=parseInt(v,10);
+      else S.settings[b.dataset.k]=v;
+      if(b.dataset.k==='sort'){
+        var Rr=S.rounds.length,rd0=S.rounds[Rr-1];
+        if(Rr>1&&rd0&&!hasScores(rd0)&&rd0.draw!=='manual'&&S.tab==='rounds'){redraw(rd0.draw||'rank');break;}
+      }
+      save();render();break;
+    case 'edit':editing=!editing;render();break;
+    case 'trest':
+      var ix=S.nextRest.indexOf(b.dataset.id);
+      if(ix>=0)S.nextRest.splice(ix,1);
+      else if(S.players.length-S.nextRest.length>4)S.nextRest.push(b.dataset.id);
+      save();render();break;
+    case 'clrrest':S.nextRest=[];save();render();break;
+    case 'rtgo':case 'rtreset':rtAct(act);break;
     case 'start':startTournament();break;
     case 'next':nextRound();break;
     case 'delround':arm(b,'Wirklich löschen? Nochmal tippen',deleteLastRound);break;

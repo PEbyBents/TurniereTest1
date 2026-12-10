@@ -583,14 +583,14 @@ var TL=(function(){
   function xclose(){xo.hidden=true;xo.innerHTML='';if(cur&&cur.url)URL.revokeObjectURL(cur.url);cur=null;document.documentElement.style.overflow='';}
   function grab(){
     var t=document.querySelector('#app table.tbl:not(.sm)');if(!t)return null;
-    var heads=[].map.call(t.querySelectorAll('thead th'),function(h){return h.textContent.trim();});
+    var heads=[].map.call(t.querySelectorAll('thead th:not(.noexp)'),function(h){return h.textContent.trim();});
     var rows=[].map.call(t.querySelectorAll('tbody tr'),function(r){
-      return {top:r.classList.contains('top'),gone:r.classList.contains('gone'),cells:[].map.call(r.children,function(c){
+      return {top:r.classList.contains('top'),gone:r.classList.contains('gone'),cells:[].map.call(r.querySelectorAll(':scope>td:not(.noexp),:scope>th:not(.noexp)'),function(c){
         var x=c.cloneNode(true);[].forEach.call(x.querySelectorAll('.tag'),function(g){g.textContent=' ('+g.textContent.trim()+')';});
         return {t:x.textContent.replace(/\s+/g,' ').trim(),left:c.classList.contains('nm')||c.tagName==='TH'&&false};
       })};
     });
-    var left=[].map.call(t.querySelectorAll('thead th'),function(h){return /name|team|spieler|mannschaft/i.test(h.textContent);});
+    var left=[].map.call(t.querySelectorAll('thead th:not(.noexp)'),function(h){return /name|team|spieler|mannschaft/i.test(h.textContent);});
     var nameEl=document.getElementById('tname');
     return {heads:heads,rows:rows,left:left,title:(nameEl&&nameEl.value)||document.title,app:document.title.replace(/\s*[-–|].*$/,'')};
   }

@@ -561,14 +561,14 @@ var TL=(function(){
   function xclose(){xo.hidden=true;xo.innerHTML='';if(cur&&cur.url)URL.revokeObjectURL(cur.url);cur=null;document.documentElement.style.overflow='';}
   function grab(){
     var t=document.querySelector('#app table.tbl:not(.sm)');if(!t)return null;
-    var heads=[].map.call(t.querySelectorAll('thead th'),function(h){return h.textContent.trim();});
+    var heads=[].map.call(t.querySelectorAll('thead th:not(.noexp)'),function(h){return h.textContent.trim();});
     var rows=[].map.call(t.querySelectorAll('tbody tr'),function(r){
-      return {top:r.classList.contains('top'),gone:r.classList.contains('gone'),cells:[].map.call(r.children,function(c){
+      return {top:r.classList.contains('top'),gone:r.classList.contains('gone'),cells:[].map.call(r.querySelectorAll(':scope>td:not(.noexp),:scope>th:not(.noexp)'),function(c){
         var x=c.cloneNode(true);[].forEach.call(x.querySelectorAll('.tag'),function(g){g.textContent=' ('+g.textContent.trim()+')';});
         return {t:x.textContent.replace(/\s+/g,' ').trim(),left:c.classList.contains('nm')||c.tagName==='TH'&&false};
       })};
     });
-    var left=[].map.call(t.querySelectorAll('thead th'),function(h){return /name|team|spieler|mannschaft/i.test(h.textContent);});
+    var left=[].map.call(t.querySelectorAll('thead th:not(.noexp)'),function(h){return /name|team|spieler|mannschaft/i.test(h.textContent);});
     var nameEl=document.getElementById('tname');
     return {heads:heads,rows:rows,left:left,title:(nameEl&&nameEl.value)||document.title,app:document.title.replace(/\s*[-–|].*$/,'')};
   }
@@ -755,7 +755,7 @@ function pauseBar(){
     '<button type="button" class="link" data-act="tzero">Laufende Spielzeiten auf 0 setzen</button></div>';
 }
 function header(){
-  var tabs=[['setup','Spieler'],['courts','Plätze'],['plan','Spielplan'],['players','Pro Spieler'],['table','Tabelle']];
+  var tabs=[['setup','Spieler'],['courts','Plätze'],['plan','Spielplan'],['table','Tabelle']];
   return '<header class="top"><div class="top-in"><a class="home" href="racketsports.html" aria-label="Zur Startseite">&#8962;</a><button type="button" class="home tl-btn" data-tl="open" aria-label="Meine Turniere">&#9776;</button><input id="tname" class="tname" value="'+esc(S.name)+'" aria-label="Name des Turniers" maxlength="60">'+pauseBtn()+
     '<nav class="tabs" aria-label="Bereiche">'+tabs.map(function(t){
       return '<button type="button" class="tab" data-act="tab" data-v="'+t[0]+'" aria-current="'+(S.tab===t[0]?'page':'false')+'">'+t[1]+'</button>';
@@ -1037,7 +1037,7 @@ function viewTable(){
 
 function render(){
   refreshPred();
-  var v=S.tab==='setup'?viewSetup():S.tab==='courts'?viewCourts():S.tab==='plan'?viewPlan():S.tab==='players'?viewPlayers():viewTable();
+  var v=S.tab==='setup'?viewSetup():S.tab==='courts'?viewCourts():S.tab==='plan'?viewPlan():S.tab==='players'?viewCourts():viewTable();
   $('#app').innerHTML=header()+'<main>'+v+'</main>';
   updateTimers();applyFilter();
 }

@@ -231,6 +231,11 @@ textarea{width:100%;padding:12px 14px;resize:vertical}
 .tl-prev{overflow:auto;border:1px solid var(--line);border-radius:10px;background:#fff;margin-top:12px;max-height:60vh}
 .tl-prev img{display:block;width:100%;height:auto;min-width:420px}
 .tl-exp{margin:0 0 12px}
+.ctl{display:flex;flex-wrap:wrap;align-items:center;gap:10px}
+.timer{font:700 40px var(--font-display);font-variant-numeric:tabular-nums;color:var(--ink)}
+.timer.over{color:var(--bad)}
+.rtimer{display:flex;flex-wrap:wrap;align-items:center;gap:14px 20px}
+.grip{flex:none;width:44px;height:44px;border:0;border-radius:8px;background:var(--surface);color:var(--muted);font-size:22px;line-height:1;cursor:grab;touch-action:none}
 </style>
 
 </head>
@@ -245,16 +250,17 @@ var TITLE='Swiss Turnier';
 var TABS=[['setup','Spieler'],['rounds','Runden'],['table','Tabelle']];
 var RANKTAB='table';
 var MINP=2;
-var LIM={courts:[1,12],rounds:[1,15],total:[0,200]};
+var LIM={courts:[1,12],rounds:[1,15],total:[1,200],target:[1,99],minutes:[1,90]};
 var NOTE='Neue und zurückgeholte Spieler steigen ab der nächsten Auslosung mit 0 Punkten ein. Pausierte Spieler werden nicht gepaart. Wer entfernt wird, behält die gespielten Ergebnisse in der Tabelle. Ist die aktuelle Runde schon ausgelost, hilft „Runde neu auslosen“.';
 
 function defaults(){
-  return {v:1,name:TITLE,players:[],settings:{courts:6,total:0,rounds:5,order:'random'},startOrder:[],rounds:[],started:false,tab:'setup',selRound:0,rankRound:0};
+  return {v:1,name:TITLE,players:[],settings:{courts:6,mode:'target',target:11,total:24,minutes:10,rounds:5,order:'random'},startOrder:[],rounds:[],started:false,tab:'setup',selRound:0,rankRound:0};
 }
 function valid(o){return o&&Array.isArray(o.players)&&Array.isArray(o.rounds)&&o.settings&&Array.isArray(o.startOrder);}
 function normalize(o){
-  var d=defaults();
-  o.settings=Object.assign({},d.settings,o.settings);
+  var d=defaults(),old=o.settings||{};
+  o.settings=Object.assign({},d.settings,old);
+  if(old.mode===undefined){o.settings.mode=old.total>0?'total':'target';o.settings.total=old.total>0?old.total:d.settings.total;}
   ['name','started','tab','selRound','rankRound'].forEach(function(k){if(o[k]===undefined)o[k]=d[k];});
   o.players.forEach(function(p){if(!p.state)p.state='active';});
   return o;
@@ -488,14 +494,14 @@ var TL=(function(){
   function xclose(){xo.hidden=true;xo.innerHTML='';if(cur&&cur.url)URL.revokeObjectURL(cur.url);cur=null;document.documentElement.style.overflow='';}
   function grab(){
     var t=document.querySelector('#app table.tbl:not(.sm)');if(!t)return null;
-    var heads=[].map.call(t.querySelectorAll('thead th'),function(h){return h.textContent.trim();});
+    var heads=[].map.call(t.querySelectorAll('thead th:not(.noexp)'),function(h){return h.textContent.trim();});
     var rows=[].map.call(t.querySelectorAll('tbody tr'),function(r){
-      return {top:r.classList.contains('top'),gone:r.classList.contains('gone'),cells:[].map.call(r.children,function(c){
+      return {top:r.classList.contains('top'),gone:r.classList.contains('gone'),cells:[].map.call(r.querySelectorAll(':scope>td:not(.noexp),:scope>th:not(.noexp)'),function(c){
         var x=c.cloneNode(true);[].forEach.call(x.querySelectorAll('.tag'),function(g){g.textContent=' ('+g.textContent.trim()+')';});
         return {t:x.textContent.replace(/\s+/g,' ').trim(),left:c.classList.contains('nm')||c.tagName==='TH'&&false};
       })};
     });
-    var left=[].map.call(t.querySelectorAll('thead th'),function(h){return /name|team|spieler|mannschaft/i.test(h.textContent);});
+    var left=[].map.call(t.querySelectorAll('thead th:not(.noexp)'),function(h){return /name|team|spieler|mannschaft/i.test(h.textContent);});
     var nameEl=document.getElementById('tname');
     return {heads:heads,rows:rows,left:left,title:(nameEl&&nameEl.value)||document.title,app:document.title.replace(/\s*[-–|].*$/,'')};
   }
@@ -629,6 +635,54 @@ function seg(key,opts,cur){
   return '<div class="seg" role="group">'+opts.map(function(o){
     return '<button type="button" data-act="seg" data-k="'+key+'" data-v="'+o[0]+'" aria-pressed="'+(String(cur)===String(o[0]))+'">'+o[1]+'</button>';
   }).join('')+'</div>';
+}
+var RT={run:false,end:0,left:null,beeped:false,ctx:null};
+function rtTotal(){return S.settings.minutes*60000;}
+function rtLeft(){return RT.run?Math.max(0,RT.end-Date.now()):(RT.left!=null?RT.left:rtTotal());}
+function rtFmt(ms){var q=Math.ceil(ms/1000),m=Math.floor(q/60);return m+':'+('0'+(q%60)).slice(-2);}
+function rtHtml(){
+  if(S.settings.mode!=='time')return '';
+  var l=rtLeft();
+  return '<section class="card rtimer"><output id="rtime" class="timer'+(l<=0?' over':'')+'">'+rtFmt(l)+'</output><div class="nbtns" style="margin:0">'+
+    '<button type="button" class="btn primary" data-act="rtgo">'+(RT.run?'Pause':(l<rtTotal()&&l>0?'Weiter':'Start'))+'</button>'+
+    '<button type="button" class="btn" data-act="rtreset">Zurücksetzen</button></div></section>';
+}
+function rtBeep(){try{var C=window.AudioContext||window.webkitAudioContext;if(!C)return;RT.ctx=RT.ctx||new C();var o=RT.ctx.createOscillator(),g=RT.ctx.createGain();o.connect(g);g.connect(RT.ctx.destination);o.frequency.value=880;g.gain.value=.3;o.start();o.stop(RT.ctx.currentTime+.9);}catch(e){}}
+function rtAct(a){
+  if(a==='rtgo'){
+    if(RT.run){RT.left=Math.max(0,RT.end-Date.now());RT.run=false;}
+    else{var l=rtLeft();if(l<=0)l=rtTotal();RT.end=Date.now()+l;RT.run=true;RT.beeped=false;
+      try{var C=window.AudioContext||window.webkitAudioContext;if(C){RT.ctx=RT.ctx||new C();if(RT.ctx.resume)RT.ctx.resume();}}catch(e){}}
+  }else{RT.run=false;RT.left=rtTotal();RT.beeped=false;}
+  render();
+}
+setInterval(function(){
+  var o=document.getElementById('rtime');if(!o)return;
+  var l=rtLeft();o.textContent=rtFmt(l);o.classList.toggle('over',l<=0);
+  if(RT.run&&l<=0){RT.run=false;RT.left=0;if(!RT.beeped){RT.beeped=true;rtBeep();}render();}
+},250);
+function wertungRows(st){
+  var modeRow;
+  if(st.mode==='target')modeRow='<div class="row"><div class="rl"><strong>Zielpunktzahl</strong><p class="hint">Wer zuerst diese Punktzahl erreicht, gewinnt. Trag danach beide Ergebnisse ein.</p></div><div class="ctl">'+
+    seg('target',[['11','11'],['15','15'],['21','21']],st.target)+numInput('target',st.target,'Andere Zielpunktzahl')+'</div></div>';
+  else if(st.mode==='total')modeRow='<div class="row"><div class="rl"><strong>Gesamtpunkte pro Spiel</strong><p class="hint">Trägst du 15 ein, steht beim Gegner automatisch '+Math.max(0,st.total-15)+'.</p></div>'+numInput('total',st.total,'Gesamtpunkte pro Spiel')+'</div>';
+  else modeRow='<div class="row"><div class="rl"><strong>Spielzeit in Minuten</strong><p class="hint">In jeder Runde läuft ein Countdown mit Signalton.</p></div>'+numInput('minutes',st.minutes,'Spielzeit in Minuten')+'</div>';
+  return '<div class="row"><div class="rl"><strong>Wertung</strong><p class="hint">Kann jederzeit gewechselt werden.</p></div>'+
+    seg('mode',[['target','Bis Punkte'],['time','Auf Zeit'],['total','Gesamt']],st.mode,false)+'</div>'+modeRow;
+}
+function resultHint(){
+  var st=S.settings;
+  var t=st.mode==='target'?'Gespielt wird bis '+st.target+' Punkte.':st.mode==='total'?'Pro Spiel werden insgesamt '+st.total+' Punkte vergeben, ein Ergebnis ergänzt das andere automatisch.':'Gespielt wird auf Zeit ('+st.minutes+' Min). Trag danach die erzielten Punkte ein.';
+  return '<p class="hint" style="margin:-8px 0 0"><strong>'+t+'</strong></p>';
+}
+function setNum(t){
+  var key=t.dataset.set,lim={target:[1,99],total:[1,200],minutes:[1,90]}[key];
+  if(!lim)return;
+  var v=parseInt(String(t.value).replace(/\D/g,''),10);
+  if(isNaN(v))v=lim[0];
+  S.settings[key]=clamp(v,lim[0],lim[1]);
+  if(key==='minutes'){RT.run=false;RT.left=null;}
+  save();render();
 }
 function numInput(key,val,label){
   return '<input class="num" inputmode="numeric" pattern="[0-9]*" data-set="'+key+'" value="'+val+'" aria-label="'+label+'">';
@@ -794,7 +848,7 @@ function onScore(t){
   if(clean!==t.value)t.value=clean;
   var v=clean===''?null:parseInt(clean,10);
   m['s'+side]=v;
-  var total=S.settings.total;
+  var total=S.settings.mode==='total'?S.settings.total:0;
   if(total>0){
     var ot=document.getElementById('sc-'+ri+'-'+mi+'-'+other);
     if(v===null){m['s'+other]=null;if(ot)ot.value='';}
@@ -818,6 +872,7 @@ app.addEventListener('change',function(e){
     var v=parseInt(String(t.value).replace(/\D/g,''),10);
     if(isNaN(v))v=lim[0];
     S.settings[key]=clamp(v,lim[0],lim[1]);
+    if(key==='minutes'){RT.run=false;RT.left=null;}
     save();render();
   }
 });
@@ -849,7 +904,10 @@ app.addEventListener('click',function(e){
     case 'step':
       var k=b.dataset.k,lm=LIM[k];
       S.settings[k]=clamp(S.settings[k]+(+b.dataset.d),lm[0],lm[1]);save();render();break;
-    case 'seg':S.settings[b.dataset.k]=v;save();render();break;
+    case 'seg':
+      if(b.dataset.k==='target')S.settings.target=parseInt(v,10);else S.settings[b.dataset.k]=v;
+      save();render();break;
+    case 'rtgo':case 'rtreset':rtAct(b.dataset.act);break;
     case 'pause':var pp=pl(id);if(pp)pp.state='paused';save();render();break;
     case 'resume':var pr=pl(id);if(pr)pr.state='active';save();render();break;
     case 'remove':
@@ -888,7 +946,7 @@ function viewSetup(){
     '<div class="stack"><section class="card"><h2>Einstellungen</h2>'+noticeHtml()+
       '<div class="row"><div class="rl"><strong>Plätze</strong><p class="hint">'+hint+'</p></div>'+stepper('courts',st.courts,1,12,'Anzahl Plätze')+'</div>'+
       '<div class="row"><div class="rl"><strong>Anzahl Runden</strong><p class="hint">Empfohlen sind '+suggestRounds(Math.max(act,2))+' Runden, damit sich ein klarer Sieger ergibt. Jederzeit änderbar.</p></div>'+stepper('rounds',st.rounds,1,15,'Anzahl Runden')+'</div>'+
-      '<div class="row"><div class="rl"><strong>Gesamtpunkte pro Spiel</strong><p class="hint">Bei 0 trägst du beide Werte selbst ein. Sonst ergänzt sich das Ergebnis des Gegners automatisch.</p></div>'+numInput('total',st.total,'Gesamtpunkte pro Spiel')+'</div>'+
+      wertungRows(st)+
       pre+'<div class="startbar">'+start+'</div></section>'+backupCard()+'</div></div>';
 }
 function matchCard(ri,mi,m){
@@ -931,7 +989,7 @@ function viewRounds(){
       '<div class="nbtns"><button type="button" class="btn primary" data-act="cur">Zur aktuellen Runde '+R+'</button><button type="button" class="btn" data-act="toRank" data-v="'+sel+'">Tabelle nach Runde '+sel+'</button></div></section>';
   }
   return noticeHtml()+pills('round',sel,R,true)+'<div class="rhead"><h2>Runde '+sel+' von '+Math.max(S.settings.rounds,R)+'</h2><p class="prog" id="prog">'+done+' von '+rd.matches.length+' Spielen eingetragen</p></div>'+
-    '<p class="hint" style="margin:-12px 0 0">Gepaart wird nach dem Stand: Wer ähnlich viele Punkte hat, spielt gegeneinander. Niemand trifft zweimal auf denselben Gegner, solange es möglich ist.</p>'+courts+bye+actions;
+    '<p class="hint" style="margin:-12px 0 0">Gepaart wird nach dem Stand: Wer ähnlich viele Punkte hat, spielt gegeneinander. Niemand trifft zweimal auf denselben Gegner, solange es möglich ist.</p>'+resultHint()+(sel===R?rtHtml():'')+courts+bye+actions;
 }
 function viewTable(){
   if(!S.rounds.length)return emptyStarted('Noch keine Tabelle');
