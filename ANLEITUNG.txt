@@ -41,4 +41,4 @@ Zum Wechseln des Geräts: "Sicherung kopieren" und auf dem anderen Gerät "Wiede
 
 --- Update von der Vorversion ---
 Lade alle Dateien erneut hoch (Add file > Upload files, vorhandene Dateien werden ersetzt). In sw.js steht bereits die neue
-Version 'turniere-v13'. Danach die App auf dem Gerät einmal mit Internet öffnen, schließen und neu starten.
+Version 'turniere-v14'. Danach die App auf dem Gerät einmal mit Internet öffnen, schließen und neu starten.

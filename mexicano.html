@@ -189,6 +189,8 @@ textarea{width:100%;padding:12px 14px;resize:vertical}
 .plist[data-plist] .pname{flex:1;min-width:0;overflow-wrap:anywhere}
 .plist li.dragging{position:relative;z-index:5;box-shadow:0 8px 24px rgba(0,0,0,.28);user-select:none;-webkit-user-select:none}
 .plist .grip{width:36px;height:40px;font-size:20px}
+.chips li.swapli{padding:0;background:none;border:0}
+.restsel{min-height:40px;border:1px solid var(--line);border-radius:999px;background:var(--surface);color:var(--ink);font:600 16px var(--font-body);padding:0 12px;max-width:100%}
 .rbtn{min-height:36px;padding:0 10px;border:1px solid var(--line);border-radius:8px;background:var(--surface);color:var(--ink);font:600 14px var(--font-body);cursor:pointer;white-space:nowrap}
 .rbtn[aria-pressed="true"]{background:var(--accent);border-color:var(--accent);color:var(--on-accent)}
 .edsel{display:flex;flex-direction:column;gap:8px;flex:1;min-width:0}
@@ -729,17 +731,24 @@ function viewRounds(){
   var restSet={};rd.rest.forEach(function(id){restSet[id]=true;});
   var isEd=editing&&sel===R&&!hasScores(rd);
   var courts='<div class="courts">'+rd.matches.map(function(m,mi){return isEd?editCard(mi,m,restSet):courtCard(sel-1,mi,m);}).join('')+'</div>';
+  var canSwap=sel===R&&!hasScores(rd);
+  function restChip(id){
+    if(!canSwap)return '<li>'+esc(nameOf(id))+'</li>';
+    var opts=[];rd.matches.forEach(function(m){m.a.concat(m.b).forEach(function(pid){opts.push(pid);});});
+    opts.sort(function(x,y){return nameOf(x).localeCompare(nameOf(y));});
+    return '<li class="swapli"><select class="restsel" data-id="'+id+'" aria-label="Pausierender Spieler '+esc(nameOf(id))+', tippen zum Tauschen"><option value="'+id+'" selected>'+esc(nameOf(id))+'</option>'+
+      '<optgroup label="Stattdessen pausiert:">'+opts.map(function(o){return '<option value="'+o+'">'+esc(nameOf(o))+'</option>';}).join('')+'</optgroup></select></li>';
+  }
   var rest=rd.rest.length?
-    '<section class="card rest"><h3>Pausiert in dieser Runde</h3><ul class="chips">'+rd.rest.map(function(id){return '<li>'+esc(nameOf(id))+'</li>';}).join('')+'</ul>'+
+    '<section class="card rest"><h3>Pausiert in dieser Runde</h3><ul class="chips">'+rd.rest.map(restChip).join('')+'</ul>'+
+    (canSwap?'<p class="hint">Tippe auf einen Namen und wähle, wer stattdessen pausieren soll. Der Spieler übernimmt dessen Platz.</p>':'')+
     '<p class="hint">'+(S.settings.pause==='avg'?'Sie erhalten den Punktedurchschnitt der Runde.':'Sie erhalten 0 Punkte.')+'</p></section>':'';
   var actions;
   if(sel===R){
     var complete=roundDone(rd);
     var panel=isEd?'<section class="card"><p class="hint" style="margin:0 0 12px">Wähle für jeden Platz die Spieler aus. Der bisherige Spieler tauscht automatisch den Platz, auch mit den Pausierenden.</p><div class="nbtns"><button type="button" class="btn primary" data-act="edit">Fertig</button></div></section>':
       (!hasScores(rd)?drawPanel(rd,R):'');
-    var nr=S.nextRest.filter(function(id){return S.players.some(function(p){return p.id===id;});});
-    var nrTxt=nr.length?'<p class="hint">Setzen in der nächsten Runde aus: <strong>'+nr.map(function(id){return esc(nameOf(id));}).join(', ')+'</strong>. Änderbar in der Rangliste.</p>':'';
-    actions=panel+'<section class="card"><div class="row"><div class="rl"><strong>Plätze für die nächste Runde</strong><p class="hint">Kann vor jeder Auslosung angepasst werden.</p></div>'+stepper()+'</div>'+nrTxt+
+    actions=panel+'<section class="card"><div class="row"><div class="rl"><strong>Plätze für die nächste Runde</strong><p class="hint">Kann vor jeder Auslosung angepasst werden.</p></div>'+stepper()+'</div>'+
       '<div class="nbtns"><button type="button" id="nextbtn" class="btn primary big" data-act="next"'+(complete&&!isEd?'':' disabled')+'>Runde '+(R+1)+' auslosen</button>'+
       '<button type="button" class="btn" data-act="toRank" data-v="'+sel+'">Rangliste nach Runde '+sel+'</button></div>'+
       '<p id="nexthint" class="hint">'+(complete?'Alle Ergebnisse sind eingetragen.':'Sobald alle Ergebnisse eingetragen sind, kann die nächste Runde ausgelost werden.')+'</p>'+
@@ -761,7 +770,7 @@ function viewRanking(){
   var pills='<div class="pills" role="group" aria-label="Stand nach Runde">'+S.rounds.map(function(r,i){
     return '<button type="button" class="pill" data-act="rrank" data-v="'+(i+1)+'" aria-pressed="'+(k===i+1)+'">'+(i+1)+'</button>';
   }).join('')+'</div>';
-  var latest=k===R,nr={};S.nextRest.forEach(function(id){nr[id]=true;});
+  
   var rows=cur.map(function(s){
     var mv='<span class="mv none">–</span>';
     if(prevRank){
@@ -770,16 +779,14 @@ function viewRanking(){
       else if(d<0)mv='<span class="mv down" aria-label="'+(-d)+' Plätze nach unten">▼ '+(-d)+'</span>';
     }
     var diff=(s.diff>0?'+':s.diff<0?'−':'')+Math.abs(s.diff);
-    var btn=latest?'<td class="noexp"><button type="button" class="rbtn" data-act="trest" data-id="'+s.id+'" aria-pressed="'+(!!nr[s.id])+'">'+(nr[s.id]?'setzt aus ✓':'aussetzen')+'</button></td>':'';
     return '<tr'+(s.rank<=3?' class="top"':'')+'><td class="rk">'+s.rank+'</td><td class="nm">'+esc(s.name)+(restSet[s.id]?'<span class="tag">pausiert</span>':'')+
-      '</td><td class="pts">'+s.pts+'</td><td>'+s.wins+'</td><td>'+s.games+'</td><td>'+diff+'</td><td>'+s.rests+'</td><td>'+mv+'</td>'+btn+'</tr>';
+      '</td><td class="pts">'+s.pts+'</td><td>'+s.wins+'</td><td>'+s.games+'</td><td>'+diff+'</td><td>'+s.rests+'</td><td>'+mv+'</td></tr>';
   }).join('');
   var note=!roundDone(rd)?'<p class="hint" style="margin:0 0 12px">Runde '+k+' ist noch nicht vollständig, es zählen die bisher eingetragenen Ergebnisse.</p>':'';
-  var nrList=S.nextRest.filter(function(id){return nr[id];});
-  var nrBox=latest?'<p class="hint" style="margin:12px 0 0">'+(nrList.length?'Setzen in Runde '+(R+1)+' aus: <strong>'+nrList.map(function(id){return esc(nameOf(id));}).join(', ')+'</strong>. <button type="button" class="link" data-act="clrrest">zurücksetzen</button>':'Ohne Auswahl rotieren die Pausen automatisch: Erst wenn alle einmal pausiert haben, pausiert jemand zum zweiten Mal. Mit „aussetzen“ legst du von Hand fest, wer in der nächsten Runde pausiert.')+'</p>':'';
+  var nrBox='<p class="hint" style="margin:12px 0 0">Die Pausen rotieren automatisch: Erst wenn alle einmal pausiert haben, pausiert jemand zum zweiten Mal. Wer in einer Runde pausieren soll, änderst du im Reiter „Runden“ unter „Pausiert in dieser Runde“.</p>';
   return '<div><h2 style="margin-bottom:10px">Stand nach Runde '+k+'</h2>'+pills+'</div>'+
     '<section class="card"><div class="row" style="border:0;padding-top:0"><div class="rl"><strong>Rangliste nach</strong><p class="hint">Bestimmt Tabelle und Paarungen der folgenden Runden.</p></div>'+seg('sort',[['pts','Punkten'],['wins','Siegen']],S.settings.sort,false)+'</div>'+
-    note+'<div class="tblwrap"><table class="tbl"><thead><tr><th>Pl.</th><th>Name</th><th>Punkte</th><th>Siege</th><th>Spiele</th><th>Diff.</th><th>Pausen</th><th>±</th>'+(latest?'<th class="noexp"></th>':'')+'</tr></thead><tbody>'+rows+'</tbody></table></div>'+nrBox+
+    note+'<div class="tblwrap"><table class="tbl"><thead><tr><th>Pl.</th><th>Name</th><th>Punkte</th><th>Siege</th><th>Spiele</th><th>Diff.</th><th>Pausen</th><th>±</th></tr></thead><tbody>'+rows+'</tbody></table></div>'+nrBox+
     '<p class="hint" style="margin-top:12px">'+(S.settings.sort==='wins'?'Sortierung nach Siegen, dann Punktdifferenz, dann Punkten.':'Sortierung nach Punkten, dann Punktdifferenz, dann Siegen.')+' Die Spalte ± zeigt die Veränderung gegenüber der Runde davor.</p></section>';
 }
 function render(){
@@ -828,6 +835,15 @@ function redraw(mode){
     S.rounds[R-1]=makeRound(S.players,S.rounds.slice(0,R-1),S.settings,S.startOrder,{draw:mode,forced:rd.forced});
   }
   editing=false;save();render();
+}
+function swapRest(restId,otherId){
+  var rd=S.rounds[S.rounds.length-1];
+  if(restId===otherId||hasScores(rd))return;
+  var ri=rd.rest.indexOf(restId);if(ri<0)return;
+  var done=false;
+  rd.matches.forEach(function(mm){['a','b'].forEach(function(t){[0,1].forEach(function(j){if(!done&&mm[t][j]===otherId){mm[t][j]=restId;done=true;}});});});
+  if(!done)return;
+  rd.rest[ri]=otherId;rd.draw='manual';save();render();
 }
 function setSlot(mi,slot,id){
   var rd=S.rounds[S.rounds.length-1],m=rd.matches[mi],arr=slot[0]==='a'?m.a:m.b,i=+slot[1],cur=arr[i];
@@ -953,6 +969,7 @@ app.addEventListener('input',function(e){
 app.addEventListener('change',function(e){
   var t=e.target;
   if(t.id==='tname'){S.name=t.value.trim()||'Mexicano Turnier';save();}
+  else if(t.classList&&t.classList.contains('restsel')){swapRest(t.dataset.id,t.value);}
   else if(t.classList&&t.classList.contains('slotsel')){setSlot(+t.dataset.mi,t.dataset.s,t.value);}
   else if(t.dataset&&t.dataset.set){setNum(t);}
 });
@@ -993,12 +1010,6 @@ app.addEventListener('click',function(e){
       }
       save();render();break;
     case 'edit':editing=!editing;render();break;
-    case 'trest':
-      var ix=S.nextRest.indexOf(b.dataset.id);
-      if(ix>=0)S.nextRest.splice(ix,1);
-      else if(S.players.length-S.nextRest.length>4)S.nextRest.push(b.dataset.id);
-      save();render();break;
-    case 'clrrest':S.nextRest=[];save();render();break;
     case 'rtgo':case 'rtreset':rtAct(act);break;
     case 'start':startTournament();break;
     case 'next':nextRound();break;
