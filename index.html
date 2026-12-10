@@ -28,6 +28,10 @@ a.card strong{font:700 26px/1.1 "Arial Narrow",system-ui,sans-serif;text-transfo
 a.card span{color:var(--muted);font-size:16px}
 a.card em{margin-top:6px;color:var(--accent);font-style:normal;font-weight:600}
 small{color:var(--muted)}
+.upd{position:fixed;right:max(12px,env(safe-area-inset-right,0px));bottom:max(12px,env(safe-area-inset-bottom,0px));display:flex;flex-direction:column;align-items:flex-end;gap:6px;z-index:5}
+.upd button{min-height:36px;padding:0 12px;border:1px solid var(--line);border-radius:999px;background:var(--surface);color:var(--muted);font:600 13px system-ui,sans-serif;cursor:pointer}
+.upd output{max-width:min(78vw,300px);padding:8px 12px;border:1px solid var(--line);border-radius:12px;background:var(--surface);color:var(--ink);font:500 14px system-ui,sans-serif;box-shadow:0 4px 16px rgba(0,0,0,.15)}
+.upd output[hidden]{display:none}
 </style>
 </head>
 <body>
@@ -45,6 +49,38 @@ small{color:var(--muted)}
 var st=document.getElementById('st');
 if(!('serviceWorker' in navigator)){st.textContent='Dieser Browser kann die App nicht offline speichern.';return;}
 navigator.serviceWorker.register('sw.js').then(function(){return navigator.serviceWorker.ready;}).then(function(){st.textContent='Bereit für den Einsatz ohne Internet.';}).catch(function(){st.textContent='Offline-Speicherung nicht möglich. Die App läuft nur mit Internet.';});
+})();
+</script>
+<div class="upd"><output id="updmsg" role="status" hidden></output><button type="button" id="updbtn" aria-label="Version anzeigen und nach Updates suchen">Version …</button></div>
+<script>
+(function(){
+var btn=document.getElementById('updbtn'),msg=document.getElementById('updmsg'),busy=false;
+function say(t){msg.textContent=t;msg.hidden=false;}
+function running(){
+  if(!window.caches)return Promise.resolve('');
+  return caches.keys().then(function(k){var v=k.filter(function(x){return /^turniere-v\d+$/.test(x);}).sort(function(a,b){return parseInt(a.slice(9))-parseInt(b.slice(9));});return v.length?v[v.length-1]:'';}).catch(function(){return '';});
+}
+function label(v){return v?'v'+v.replace('turniere-v',''):'';}
+function lab(){running().then(function(v){btn.textContent=v?'Version '+label(v):'Version prüfen';});}
+lab();
+if(navigator.serviceWorker)navigator.serviceWorker.ready.then(function(){setTimeout(lab,800);setTimeout(lab,3000);});
+function force(){
+  var jobs=[];
+  if(navigator.serviceWorker)jobs.push(navigator.serviceWorker.getRegistrations().then(function(r){return Promise.all(r.map(function(x){return x.unregister();}));}));
+  if(window.caches)jobs.push(caches.keys().then(function(k){return Promise.all(k.map(function(x){return caches.delete(x);}));}));
+  return Promise.all(jobs).then(function(){location.reload();});
+}
+btn.addEventListener('click',function(){
+  if(busy)return;busy=true;say('Prüfe auf Updates …');
+  if(navigator.onLine===false){say('Keine Internetverbindung. Zum Aktualisieren brauchst du Internet.');busy=false;return;}
+  Promise.all([running(),fetch('sw.js?nc='+Date.now(),{cache:'no-store'}).then(function(r){return r.text();})]).then(function(a){
+    var m=/VERSION\s*=\s*'(turniere-v\d+)'/.exec(a[1]),latest=m?m[1]:'';
+    if(!latest)throw new Error('x');
+    if(latest===a[0]){say('Die App ist aktuell ('+label(latest)+'). Deine Turniere bleiben gespeichert.');busy=false;return;}
+    say('Neue Version '+label(latest)+' gefunden. Lade sie jetzt …');
+    setTimeout(force,900);
+  }).catch(function(){say('Prüfung nicht möglich. Bitte Internetverbindung prüfen.');busy=false;});
+});
 })();
 </script>
 </body>
